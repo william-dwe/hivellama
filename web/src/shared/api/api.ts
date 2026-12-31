@@ -31,16 +31,21 @@ export type ModelDetails = {
   capabilities: string[] | null
 }
 
+export type Strategy = 'fallback' | 'round_robin'
+export type Routing = { mode: Strategy; workers: string[] }
+
 export type Model = ModelSpec & {
   details?: ModelDetails
   available: boolean
   assignments: { worker: string; state: string; detail: string }[]
+  routing: Routing | null // null: the default
 }
 
 export type Overview = {
   version: string
   revision: string
   differs_from_file: boolean
+  routing_damaged: boolean
   workers: Worker[]
   models: Model[]
 }
@@ -53,7 +58,7 @@ export type Access = 'inference' | 'viewer'
 export type Key = { name: string; key: string; access: Access; enabled: boolean; built_in: boolean }
 export type Settings = { session_hours: number; usage_days: number; count_stream_tokens: boolean }
 
-export type Combo = { name: string; models: string[]; strategy: 'fallback' | 'round_robin' }
+export type Combo = { name: string; models: string[]; strategy: Strategy }
 export type Adapters = { combos: Combo[]; vision: { enabled: boolean; models: string[] } }
 
 export type UsageTotal = {

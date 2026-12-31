@@ -3,15 +3,22 @@ import type { Model, UsageTotal, Worker } from '../../shared/api/api'
 import { gb, speed } from '../../shared/lib/format'
 import { Badge } from '../../shared/ui/Badge'
 import { Icon } from '../../shared/ui/icons'
-import { benchmarks, context, sameModel, TYPES } from './types'
+import { Routing } from './Routing'
+import { benchmarks, context, copyOn, sameModel, TYPES } from './types'
 
-type Props = { model: Model; workers: Worker[]; totals: UsageTotal[] } // totals of the last 30 days
+type Props = {
+  model: Model
+  workers: Worker[]
+  totals: UsageTotal[] // of the last 30 days
+  routingDamaged: boolean
+  change: (action: () => Promise<unknown>) => Promise<boolean>
+}
 
 const NOT_ASSIGNED = 'not_assigned'
 
-export function ModelPage({ model: m, workers, totals }: Props) {
+export function ModelPage({ model: m, workers, totals, routingDamaged, change }: Props) {
   const served = totals.filter(t => sameModel(t.model, m.name))
-  const copy = (w?: Worker) => w?.installed?.find(i => sameModel(i.name, m.name))
+  const copy = (w?: Worker) => copyOn(w, m.name)
   const assigned = new Set(m.assignments.map(a => a.worker))
   // Assigned workers first, in their order; then any other that still has a copy.
   const rows = [
@@ -23,7 +30,7 @@ export function ModelPage({ model: m, workers, totals }: Props) {
   return (
     <>
       <a className="back" href={`#/models/${m.type}`}>← Back to Models</a>
-      <Details m={m} onDisk={onDisk} speed={speed(served)} />
+      <Details m={m} onDisk={onDisk} onWorker={workers.some(copy)} speed={speed(served)} />
       <section className="card">
         <div className="card-head">
           <h2 className="with-icon"><Icon name="bee" />Workers <span className="count">{rows.length}</span></h2>
@@ -57,11 +64,12 @@ export function ModelPage({ model: m, workers, totals }: Props) {
           <p className="empty">No worker has this model yet. To assign one, choose Edit next to it on the <a href={`#/models/${m.type}`}>Models page</a>.</p>
         )}
       </section>
+      <Routing model={m} workers={workers} damaged={routingDamaged} change={change} />
     </>
   )
 }
 
-function Details({ m, onDisk, speed }: { m: Model; onDisk?: number; speed: string }) {
+function Details({ m, onDisk, onWorker, speed }: { m: Model; onDisk?: number; onWorker: boolean; speed: string }) {
   const d = m.details
   const library = benchmarks(m.name)
   const facts: [string, ReactNode][] = [
@@ -81,7 +89,7 @@ function Details({ m, onDisk, speed }: { m: Model; onDisk?: number; speed: strin
       <dl className="specs">
         {facts.filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
-      {!d && <p className="muted note">More details appear once a worker has it.</p>}
+      {!d && <p className="muted note">{onWorker ? 'The hub has not read the other details yet.' : 'More details appear once a worker has it.'}</p>}
       {(!!d?.capabilities?.length || library) && (
         <div className="chips">
           {d?.capabilities?.map(c => <span key={c} className="chip">{c}</span>)}

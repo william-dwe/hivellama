@@ -32,9 +32,11 @@ type Overview struct {
 	Version  string `json:"version"`
 	Revision string `json:"revision"`
 	// DiffersFromFile means the next change to hive.yaml will discard something.
-	DiffersFromFile bool         `json:"differs_from_file"`
-	Workers         []WorkerView `json:"workers"`
-	Models          []ModelView  `json:"models"`
+	DiffersFromFile bool `json:"differs_from_file"`
+	// RoutingDamaged means routing.json cannot be read, so no model has a setting.
+	RoutingDamaged bool         `json:"routing_damaged"`
+	Workers        []WorkerView `json:"workers"`
+	Models         []ModelView  `json:"models"`
 }
 
 type WorkerView struct {
@@ -63,6 +65,8 @@ type ModelView struct {
 	Workers     []string         `json:"workers"`
 	Available   bool             `json:"available"`
 	Assignments []AssignmentView `json:"assignments"`
+	// Routing is null while the model uses the default.
+	Routing *Routing `json:"routing"`
 	// Details is left out until a worker that has the model was asked.
 	Details *ModelDetails `json:"details,omitempty"`
 }

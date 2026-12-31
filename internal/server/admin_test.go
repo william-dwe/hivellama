@@ -52,10 +52,11 @@ func newAdminRig(t *testing.T) *adminRig {
 	now := func() time.Time { return r.clock }
 	adapters := file_repository.NewAdapterRepository(filepath.Join(r.dir, "adapters.json"))
 	settings := file_repository.NewSettingsRepository(filepath.Join(r.dir, "settings.json"))
+	routing := file_repository.NewRoutingRepository(filepath.Join(r.dir, "routing.json"))
 	usage := usecase.NewUsageUsecase(file_repository.NewUsageRepository(filepath.Join(r.dir, "usage.json")), settings, now)
 	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: r.keys, Config: cfg, Workers: workers,
-		Upstream: repository.NewUpstreamRepository(), Adapters: adapters, Now: now})
-	dashboard := usecase.NewDashboardUsecase(usecase.DashboardConfig{Keys: r.keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings, Now: now})
+		Upstream: repository.NewUpstreamRepository(), Adapters: adapters, Routing: routing, Now: now})
+	dashboard := usecase.NewDashboardUsecase(usecase.DashboardConfig{Keys: r.keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings, RoutingRepo: routing, Now: now})
 	s := httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, r.dir), handler.NewAdminHandler(hub, dashboard, usage, usecase.NewJoinHiveUsecase(r.keys, dashboard, now))))
 	t.Cleanup(s.Close)
 	r.url = s.URL

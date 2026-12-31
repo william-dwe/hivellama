@@ -42,6 +42,10 @@ type DashboardUsecase interface {
 	Adapters() (entity.Adapters, error)
 	SaveAdapters(a entity.Adapters, source string) error
 
+	// SaveRouting and ClearRouting change how a model's requests are spread.
+	SaveRouting(model string, s entity.Routing, source string) error
+	ClearRouting(model, source string) error
+
 	Settings() entity.Settings
 	SaveSettings(s entity.Settings, source string) error
 }
@@ -54,7 +58,9 @@ type DashboardConfig struct {
 	AdapterRepo file_repository.AdapterRepository
 	// SettingsRepo nil means the defaults, which then cannot be changed.
 	SettingsRepo file_repository.SettingsRepository
-	Now          func() time.Time
+	// RoutingRepo is the same one the hub routes by.
+	RoutingRepo file_repository.RoutingRepository
+	Now         func() time.Time
 }
 
 // This many wrong keys from one address block it until the window ends.

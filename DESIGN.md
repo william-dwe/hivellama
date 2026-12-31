@@ -72,7 +72,8 @@ The worker reports its tailnet address explicitly. The hub accepts only addresse
 1. Pick online workers that have the model, preferring one with it already loaded, then
    the one with the fewest requests in progress.
 2. On failure, try the next worker. A streamed reply can only fail over before its
-   first byte.
+   first byte. A model can have its own order of workers, or take turns; its replies are then
+   held back until they have content, so more failures move on ([docs/ADMIN.md](docs/ADMIN.md)).
 3. Embeddings only fail over to the **same** model. Vectors from different models are
    not comparable.
 4. The response names the worker in `X-Hive-Worker`.

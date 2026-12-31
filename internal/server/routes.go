@@ -32,6 +32,8 @@ func HubRoutes(h *handler.HubHandler, a *handler.AdminHandler) http.Handler {
 	mux.Handle("DELETE "+api+"/workers/{name}", a.RemoveWorker())
 	mux.Handle("PUT "+api+"/models", a.PutModel())
 	mux.Handle("DELETE "+api+"/models", a.DeleteModel())
+	mux.Handle("PUT "+api+"/models/routing", a.SaveRouting())
+	mux.Handle("DELETE "+api+"/models/routing", a.ClearRouting())
 	mux.Handle("GET "+api+"/session", a.Session())
 	mux.Handle("POST "+api+"/login", a.Login())
 	mux.Handle("POST "+api+"/logout", a.Logout())
