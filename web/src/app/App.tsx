@@ -291,16 +291,19 @@ export function App() {
         <Dialog label={`Key for ${newKey.name}`}>
           <div className="stack">
             <h3>Key for {newKey.name}</h3>
-            <p>It is shown only this once.</p>
-            <code className="key">{newKey.key}</code>
-            <p className="muted">1. If that device does not have the repository yet, clone it there:</p>
+            <p>The key is shown only this once.</p>
+            <p className="muted">1. First time on that device, clone the repository there:</p>
             <code className="key">git clone https://github.com/william-dwe/hivellama && cd hivellama</code>
-            <p className="muted">2. Inside the clone, run this and paste the key when asked:</p>
+            <p className="muted">2. Inside the clone, run this and choose Worker:</p>
+            <code className="key">./hive</code>
+            <p className="muted">It asks for these and how much to share. The key comes last and stays hidden as you paste it.</p>
+            <dl className="facts">
+              <dt>Hub URL</dt><dd><code>{location.origin}</code></dd>
+              <dt>Worker name</dt><dd><code>{newKey.name}</code></dd>
+              <dt>Key</dt><dd><code>{newKey.key}</code></dd>
+            </dl>
+            <p className="muted">Or skip the questions: run this in step 2 instead, then paste the key.</p>
             <code className="key">./hive worker up --hub {location.origin} --name {newKey.name}</code>
-            <p className="muted">
-              Prefer a guided setup? Inside the clone, run <code>./hive</code> and choose Worker.
-              It asks for the hub address, this worker's name and the key.
-            </p>
             <div className="buttons">
               <button type="button" className="btn primary" onClick={() => setNewKey(null)}>I have copied it</button>
             </div>
