@@ -8,22 +8,23 @@ import { StartOnDevice } from './StartOnDevice'
 
 type Props = {
   workers: Worker[]
+  live: boolean // false: the last refresh failed
   onAdd: () => void
   onRotate: (name: string) => void
   onRevoke: (name: string) => void
 }
 
-export function Workers({ workers, onAdd, onRotate, onRevoke }: Props) {
+export function Workers({ workers, live, onAdd, onRotate, onRevoke }: Props) {
   return (
     <>
-      <HiveMap workers={workers} />
+      <HiveMap workers={workers} live={live} />
       <List workers={workers} onAdd={onAdd} onRotate={onRotate} onRevoke={onRevoke} />
       <StartOnDevice />
     </>
   )
 }
 
-function List({ workers, onAdd, onRotate, onRevoke }: Props) {
+function List({ workers, onAdd, onRotate, onRevoke }: Omit<Props, 'live'>) {
   return (
     <section className="card">
       <div className="card-head">
