@@ -293,8 +293,14 @@ export function App() {
             <h3>Key for {newKey.name}</h3>
             <p>It is shown only this once.</p>
             <code className="key">{newKey.key}</code>
-            <p className="muted">On that device, in a clone of the repository, run this and paste the key when asked:</p>
+            <p className="muted">1. If that device does not have the repository yet, clone it there:</p>
+            <code className="key">git clone https://github.com/william-dwe/hivellama && cd hivellama</code>
+            <p className="muted">2. Inside the clone, run this and paste the key when asked:</p>
             <code className="key">./hive worker up --hub {location.origin} --name {newKey.name}</code>
+            <p className="muted">
+              Prefer a guided setup? Inside the clone, run <code>./hive</code> and choose Worker.
+              It asks for the hub address, this worker's name and the key.
+            </p>
             <div className="buttons">
               <button type="button" className="btn primary" onClick={() => setNewKey(null)}>I have copied it</button>
             </div>
