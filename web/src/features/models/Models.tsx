@@ -35,7 +35,7 @@ export function Models({ models, workers, focus, onAdd, onEdit, onRemove }: Prop
             </div>
             {group.length ? (
               <div className="table-wrap">
-                <table>
+                <table className="models">
                   <thead>
                     <tr><th>Model</th><th>Keep loaded</th><th>Available</th><th>Workers</th><th aria-label="Actions" /></tr>
                   </thead>

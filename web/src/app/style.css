@@ -252,6 +252,22 @@ select:disabled { opacity: .55; }
   .model-workers :is(th, td) { padding-inline: .3rem; }
 }
 
+/* One table per model type. The widths are fixed, not taken from the content, so that the
+   columns line up from card to card; Model and Workers share what is left. */
+.models { table-layout: fixed; min-width: 39.5rem; }
+.models th:nth-child(2) { width: 7.25rem; }
+.models th:nth-child(3) { width: 6rem; }
+.models th:nth-child(5) { width: 7.75rem; }
+.models td { white-space: normal; overflow-wrap: anywhere; }
+.models .line > * { min-width: 0; }
+.models .chip { white-space: normal; }
+@media (max-width: 70rem) {
+  .models :is(th, td) { padding-inline: .4rem; }
+  .models th:nth-child(2) { width: 6.75rem; }
+  .models th:nth-child(3) { width: 5.5rem; }
+  .models th:nth-child(5) { width: 7.25rem; }
+}
+
 /* How a model's requests are spread */
 .routing h2 { font-size: 1rem; font-weight: 600; }
 .routing fieldset { min-width: 0; }
