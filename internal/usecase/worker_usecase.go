@@ -24,6 +24,9 @@ type WorkerUsecase interface {
 	// Sync checks in once and applies the reply.
 	Sync(ctx context.Context) error
 	Drain(ctx context.Context) error
+	// Wait returns when the download that Sync started has ended. End the
+	// context given to Sync first.
+	Wait()
 }
 
 type WorkerConfig struct {
@@ -55,6 +58,7 @@ type WorkerUsecaseImpl struct {
 	failed  map[string]time.Time
 	warmed  map[string]time.Time
 	busy    bool // one download at a time
+	pulls   sync.WaitGroup
 	sizes   map[string]uint64
 	unused  map[string]time.Time // when each model was first seen unassigned
 	active  int
@@ -227,7 +231,7 @@ func (u *WorkerUsecaseImpl) startPull(ctx context.Context, model string, used ui
 		return
 	}
 	u.busy, u.pulling = true, map[string]string{model: "starting"}
-	go func() {
+	u.pulls.Go(func() {
 		slog.Info("downloading", "model", model)
 		progress := u.Console.Track("model " + model)
 		pullCtx, cancel := context.WithCancel(ctx)
@@ -264,8 +268,10 @@ func (u *WorkerUsecaseImpl) startPull(ctx context.Context, model string, used ui
 		}
 		slog.Info("downloaded", "model", model)
 		delete(u.pulling, model)
-	}()
+	})
 }
+
+func (u *WorkerUsecaseImpl) Wait() { u.pulls.Wait() }
 
 func (u *WorkerUsecaseImpl) warm(ctx context.Context, a entity.Assignment) {
 	u.mu.Lock()

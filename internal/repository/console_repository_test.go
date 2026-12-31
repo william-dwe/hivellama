@@ -168,6 +168,35 @@ func TestProgressNeverWraps(t *testing.T) {
 	}
 }
 
+// What matters most, how far, how fast and how long, survives a narrow terminal.
+func TestProgressOnANarrowTerminal(t *testing.T) {
+	for width, want := range map[int]string{
+		80: `^model qwen3:8b: 20%, 40\.0 MB of 200\.0 MB, \S+ MB/s, about 1m\d\ds left$`,
+		60: `^20%, 40\.0 MB of 200\.0 MB, \S+ MB/s, about 1m\d\ds left$`,
+		50: `^20%, \S+ MB/s, about 1m\d\ds left$`,
+		30: `^20%, \S+ MB/s, 1m\d\ds left$`,
+		20: `^20%, 1m\d\ds left$`,
+		10: `^20%$`,
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			c, out := console(t, width)
+			p := c.Track("model qwen3:8b")
+			defer p.Stop()
+			done := uint64(0)
+			p.Update("", 0, 200e6)
+			receive(p, &done, 200e6, 2e6, 20)
+			if got := screen(out.String(), width); len(got) != 1 || !regexp.MustCompile(want).MatchString(got[0]) {
+				t.Errorf("width %d: %q", width, got)
+			}
+			time.Sleep(40 * time.Second)
+			synctest.Wait()
+			if got := last(screen(out.String(), width)); width > 16 && !strings.Contains(got, "no data for 4") {
+				t.Errorf("width %d, stalled: %q", width, got)
+			}
+		})
+	}
+}
+
 func TestProgressInALogFile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, out := console(t, 0)

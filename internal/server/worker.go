@@ -129,12 +129,21 @@ func RunWorker(ctx context.Context, o WorkerOptions) error {
 		return err
 	}
 	slog.Info("worker listening", "name", o.Name, "address", addr, "hub", o.HubURL)
+	return work(ctx, worker, l, ollamaExited)
+}
 
+// work serves and checks in until ctx ends, or the server or Ollama stops.
+func work(ctx context.Context, worker usecase.WorkerUsecase, l net.Listener, ollamaExited <-chan error) error {
 	// The server outlives ctx until the hub has been told to stop sending work.
 	srvCtx, stop := context.WithCancel(context.Background())
 	defer stop()
 	served := make(chan error, 1)
 	go func() { served <- serve(srvCtx, l, WorkerRoutes(handler.NewWorkerHandler(worker))) }()
+
+	// Nothing may write to the terminal after the worker has exited.
+	defer worker.Wait()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	tick := time.NewTicker(entity.CheckinInterval)
 	defer tick.Stop()
@@ -145,7 +154,6 @@ func RunWorker(ctx context.Context, o WorkerOptions) error {
 		select {
 		case <-tick.C:
 		case err := <-ollamaExited:
-			ollamaExited = nil
 			_ = worker.Drain(ctx)
 			return fmt.Errorf("Ollama stopped: %v", err)
 		case err := <-served:

@@ -133,41 +133,49 @@ func (p *Progress) run() {
 			return
 		case <-t.C:
 		}
-		text, due := p.text()
+		texts, due := p.texts()
+		full := p.name + ": " + texts[0]
 		if p.console.width != nil {
-			p.console.draw(fit(p.name, text, p.console.width()-1))
+			p.console.draw(firstFit(p.console.width()-1, append([]string{full}, texts...)))
 		} else if due {
-			slog.Info(p.name + ": " + text)
+			slog.Info(full)
 		}
 	}
 }
 
-// fit drops the name, then the end of the text, to stay on one row.
-func fit(name, text string, width int) string {
-	if line := name + ": " + text; len(line) <= width {
-		return line
+// firstFit is the first text that fits, or the start of the last.
+func firstFit(width int, texts []string) string {
+	for _, text := range texts {
+		if len(text) <= width {
+			return text
+		}
 	}
+	text := texts[len(texts)-1]
 	return text[:min(len(text), max(width, 0))]
 }
 
-// text describes the download now, and says if a log file is due a line.
-func (p *Progress) text() (text string, due bool) {
+// texts describe the download now, from the fullest to the shortest. due says
+// that a log file should get a line.
+func (p *Progress) texts() (texts []string, due bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := time.Now()
 	moving := p.total > 0 || p.done > 0
+	short := "connecting"
 	switch {
 	case p.total > 0:
-		text = fmt.Sprintf("%d%%, %s of %s", p.done*100/p.total, size(p.done), size(p.total))
+		short = fmt.Sprintf("%d%%", p.done*100/p.total)
 	case p.done > 0:
-		text = size(p.done)
+		short = size(p.done)
 	case p.stage != "":
-		text = printable(p.stage)
-	default:
-		text = "connecting"
+		short = printable(p.stage)
 	}
-	if p.part > 1 && p.total > 0 {
-		text = fmt.Sprintf("part %d, %s", p.part, text)
+	text := short
+	if p.total > 0 {
+		text += fmt.Sprintf(", %s of %s", size(p.done), size(p.total))
+		if p.part > 1 {
+			text = fmt.Sprintf("part %d, %s", p.part, text)
+		}
 	}
 
 	// Ollama's steps after a download, such as verifying, need no data.
@@ -176,15 +184,19 @@ func (p *Progress) text() (text string, due bool) {
 	stalled := waiting && idle >= p.console.quiet
 	switch {
 	case stalled:
-		text = fmt.Sprintf("no data for %s, still trying (%s)", span(idle), text)
+		none := "no data for " + span(idle)
+		texts = []string{none + ", still trying (" + text + ")", none + ", still trying", none}
 	case moving:
 		speed := p.speed(now)
-		text += ", " + size(uint64(speed)) + "/s"
+		rate := ", " + size(uint64(speed)) + "/s"
+		texts = []string{text + rate, short + rate, short}
 		if left := float64(p.total) - float64(p.done); left > 0 && speed > 0 && left/speed < 100*3600 {
-			text += ", about " + span(time.Duration(left/speed*float64(time.Second))) + " left"
+			eta := span(time.Duration(left / speed * float64(time.Second)))
+			about := ", about " + eta + " left"
+			texts = []string{text + rate + about, short + rate + about, short + rate + ", " + eta + " left", short + ", " + eta + " left", short}
 		}
 	default:
-		text += " (" + span(now.Sub(p.began)) + ")"
+		texts = []string{text + " (" + span(now.Sub(p.began)) + ")"}
 	}
 
 	tenth := uint64(0)
@@ -195,7 +207,7 @@ func (p *Progress) text() (text string, due bool) {
 		p.printed, p.tenth = now, tenth
 	}
 	p.stalled = stalled
-	return text, due
+	return texts, due
 }
 
 // speed is in bytes a second, over the last ten seconds.
