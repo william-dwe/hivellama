@@ -237,6 +237,21 @@ select:disabled { opacity: .55; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hint { font-size: 12px; font-weight: 400; }
 
+/* One model */
+.top h1, .any-length { overflow-wrap: anywhere; }
+.back { align-self: flex-start; }
+.specs { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 1rem; margin: 0; }
+.specs dt { font-size: 12px; color: var(--muted); }
+.specs dd { margin: .15rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.specs ~ .chips { margin-top: 1rem; }
+.model-workers td { white-space: normal; overflow-wrap: anywhere; }
+.model-workers td:last-child { white-space: nowrap; }
+.model-workers .badge { margin: .15rem 0; }
+@media (max-width: 60rem) {
+  .specs { grid-template-columns: repeat(auto-fill, minmax(6.75rem, 1fr)); }
+  .model-workers :is(th, td) { padding-inline: .3rem; }
+}
+
 /* Memory and disk of a worker: the same lines in the same order. */
 /* Long names wrap, so that the whole table fits beside the sidebar. */
 .workers td { white-space: normal; overflow-wrap: anywhere; }

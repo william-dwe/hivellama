@@ -6,10 +6,11 @@ import { Dialog } from '../shared/ui/Dialog'
 import { Secret } from '../shared/ui/Secret'
 import { Approve } from '../features/workers/Approve'
 import { Endpoint } from '../features/keys/Endpoint'
-import { deletes, TYPES } from '../features/models/types'
+import { deletes, sameModel, TYPES } from '../features/models/types'
 import { Icon, type IconName } from '../shared/ui/icons'
 import { Login } from '../features/auth/Login'
 import { ModelForm } from '../features/models/ModelForm'
+import { ModelNotFound, ModelPage } from '../features/models/ModelPage'
 import { Models } from '../features/models/Models'
 import { Settings } from '../features/settings/Settings'
 import { isDark, toggleTheme } from '../shared/lib/theme'
@@ -21,13 +22,12 @@ import { Workers } from '../features/workers/Workers'
 // by someone else is refused instead of overwritten.
 type Editing = { model: Model | null; type: ModelType; revision: string }
 
-const canonical = (name: string) => (name.slice(name.lastIndexOf('/') + 1).includes(':') ? name : `${name}:latest`)
-
 const PAGES = {
   endpoint: { title: 'Endpoint & Keys', about: 'Where to send requests, and who may', icon: 'link' },
   workers: { title: 'Hive Workers', about: 'Devices that run models for this hub', icon: 'bee' },
   approve: { title: 'Approve a worker', about: 'Let a waiting device join', icon: 'key' },
   models: { title: 'Models', about: 'What to serve, and on which workers', icon: 'models' },
+  model: { title: 'Model', about: 'Its details and the workers that have it', icon: 'models' },
   adapters: { title: 'Adapters', about: 'Combos and the vision adapter', icon: 'adapters' },
   usage: { title: 'Usage', about: 'Requests, tokens and speed', icon: 'usage' },
   settings: { title: 'Settings', about: 'Appearance, sign-in and usage history', icon: 'gear' },
@@ -35,9 +35,22 @@ const PAGES = {
 
 type Page = keyof typeof PAGES
 
+// Pages without a place of their own in the sidebar, and the one they belong to.
+const PARENTS: Partial<Record<Page, Page>> = { approve: 'workers', model: 'models' }
+
+// The model named in the address, or "" when it cannot be read.
+function modelInAddress() {
+  try {
+    return decodeURIComponent(location.hash.slice('#/model/'.length))
+  } catch {
+    return ''
+  }
+}
+
 // The page is kept in the address, so that a reload stays on it.
 function currentPage(): { page: Page; sub: string } {
   const [, page = '', sub = ''] = location.hash.split('/')
+  if (page === 'model') return { page, sub: modelInAddress() }
   return { page: Object.hasOwn(PAGES, page) ? (page as Page) : 'workers', sub }
 }
 
@@ -77,7 +90,7 @@ export function App() {
   }, [loadSession])
 
   const signedIn = session?.signed_in ?? false
-  // The period only matters on the usage page; models show the longest one.
+  // The period only matters on the usage page; a model shows the longest one.
   const period = page === 'usage' ? days : 30
 
   const refresh = useCallback(async () => {
@@ -163,7 +176,7 @@ export function App() {
   async function saveModel(spec: ModelSpec) {
     if (!data || !editing) return
     const { model, revision } = editing
-    if (!model && data.models.some(m => canonical(m.name) === canonical(spec.name))) {
+    if (!model && data.models.some(m => sameModel(m.name, spec.name))) {
       return setError(`${spec.name} is already listed: use its Edit button.`)
     }
     const exists = new Set(data.workers.map(w => w.name))
@@ -206,7 +219,10 @@ export function App() {
   }
   if (!data) return <div className="signin">{alert}</div>
 
-  const { title, about, icon } = PAGES[page]
+  const { about, icon } = PAGES[page]
+  const section = PARENTS[page] ?? page
+  const model = page === 'model' ? data.models.find(m => sameModel(m.name, sub)) : undefined
+  const title = page === 'model' ? model?.name ?? 'Model not found' : PAGES[page].title
   const closeForm = () => { setEditing(null); setAdding(false); setError('') }
   return (
     <div className="shell">
@@ -220,13 +236,13 @@ export function App() {
           </div>
         </div>
         <nav aria-label="Main">
-          {(Object.keys(PAGES) as Page[]).filter(p => p !== 'approve').map(p => (
+          {(Object.keys(PAGES) as Page[]).filter(p => !PARENTS[p]).map(p => (
             <div key={p} className="nav-group">
-              <a className="nav" href={`#/${p}`} aria-current={p === (page === 'approve' ? 'workers' : page) ? 'page' : undefined}>
+              <a className="nav" href={`#/${p}`} aria-current={p === section ? 'page' : undefined}>
                 <Icon name={PAGES[p].icon} />{PAGES[p].title}
                 {p === 'models' && <span className="chevron"><Icon name="chevron" /></span>}
               </a>
-              {p === 'models' && page === 'models' && (
+              {p === 'models' && section === 'models' && (
                 <div className="subnav">
                   {TYPES.map(t => (
                     <a key={t.type} className="nav" href={`#/models/${t.type}`}
@@ -254,7 +270,7 @@ export function App() {
           </div>
           {themeButton}
         </header>
-        <div className="scroll-region">
+        <div key={page} className="scroll-region">
           <div className="content">
             {!editing && !adding && alert}
             {!session.password_set && (
@@ -278,11 +294,14 @@ export function App() {
                     their <code>--keep-unused</code> time.
                   </p>
                 )}
-                <Models models={data.models} totals={usage.totals} focus={sub} onRemove={removeModel}
+                <Models models={data.models} focus={sub} onRemove={removeModel}
                   onAdd={type => setEditing({ model: null, type, revision: data.revision })}
                   onEdit={model => setEditing({ model, type: model.type, revision: data.revision })} />
               </>
             )}
+            {page === 'model' && (model
+              ? <ModelPage model={model} workers={data.workers} totals={usage.totals} />
+              : <ModelNotFound name={sub} />)}
             {page === 'adapters' && <Adapters models={data.models} error={error} run={run} />}
             {page === 'usage' && <Usage usage={usage} days={days} onDays={setDays} />}
           </div>
