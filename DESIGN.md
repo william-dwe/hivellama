@@ -1,4 +1,8 @@
-# Hivellama design (v1, draft for review)
+# Hivellama: the original design (v1)
+
+This is the design Hivellama was built from, kept for its reasons. It has been corrected where it was
+plainly out of date, but the [README](README.md), [docs/SETUP.md](docs/SETUP.md) and
+[docs/ADMIN.md](docs/ADMIN.md) describe what it does now.
 
 Run models of your choice on your own devices, across a Tailscale network, behind one
 OpenAI-compatible endpoint that is registered in 9router once.
@@ -78,11 +82,12 @@ The worker reports its tailnet address explicitly. The hub accepts only addresse
    not comparable.
 4. The response names the worker in `X-Hive-Worker`.
 
-Cross-model and cloud fallback stay in 9router combos (chat only).
+The hub's own combos can fall back to another model (chat only). Cloud fallback stays in 9router.
 
 ## Security rules
 
-1. Every hub and worker endpoint requires a key, check-in included.
+1. Every hub and worker endpoint requires a key, check-in included. The exceptions are the
+   dashboard's files, signing in and out, and asking to join, which an admin must approve.
 2. Four kinds of key:
    - **client** (9router and other tools): inference and model listing
    - **worker**, one per device: check-in, and hub-to-worker requests; revocable alone
@@ -92,8 +97,8 @@ Cross-model and cloud fallback stay in 9router combos (chat only).
    Never `0.0.0.0` or a LAN address. With no tailnet address, they refuse to start.
 4. Ollama stays on `127.0.0.1`. The worker refuses to start if Ollama is reachable on
    any other address.
-5. The worker forwards only the three inference endpoints. Ollama's pull, delete and
-   create APIs are never exposed.
+5. The worker forwards only the three inference endpoints, and describes a model to the hub.
+   Ollama's pull, delete and create APIs are never exposed.
 6. Only the model list (`hive.yaml` and the admin key) triggers downloads. A request for an unknown model returns 404.
 7. A worker deletes a model 10 minutes after the hub stops assigning it to that worker
    (`--keep-unused`), and only from an Ollama that Hivellama runs for itself.
@@ -109,8 +114,9 @@ Traffic is plain HTTP inside Tailscale, which encrypts it between devices.
 ./hive hub up                        # VPS
 ./hive hub add-worker <name>         # VPS: creates that worker's key
 ./hive worker up --hub <address>     # device: asks for the key once, then stores it
-./hive status
 ```
+
+`./hive` on its own is a guided setup. All commands: [docs/SETUP.md](docs/SETUP.md).
 
 ## 9router
 
@@ -129,11 +135,13 @@ Out: automatic placement, rerank, Windows, Android, Grafana panels.
 2. Worker: Ollama checks and key-protected forwarding.
 3. Hub: keys, check-in, routing, failover.
 4. Model download from `hive.yaml`.
-5. Register in 9router, then the status page.
+5. Register in 9router, then the status page, which became the dashboard.
 
 ## To test first
 
-Nothing here has been run.
+These were the open questions before building. Since then, workers have run on two real Macs and
+requests through 9router work. The Linux worker containers are untested as far as we know, and the
+other points below have no recorded answer here.
 
 - 9router forwards `/v1/embeddings` and `/v1/systemone` to a custom provider. It has
   both routes, but forwarding to a custom provider is unconfirmed. If System One fails,
@@ -142,7 +150,7 @@ Nothing here has been run.
   tailnet address.
 - The System One models you want are available in Ollama and fit the chosen device.
 - CPU speed for embedding and decision models on the VPS (8 GB, shared with
-  `butler-iac`).
+  other services).
 
 ## Found while building
 

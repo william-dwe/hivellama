@@ -48,8 +48,8 @@ runs on one device; Hivellama doesn't split a model across devices.
 
 ## Quick start
 
-You need Tailscale and git on every device that joins. Prefer to be asked questions? Run `./hive`
-on its own for a guided setup of a hub or a worker.
+You need Tailscale and git on every device that joins. The steps are the same everywhere: get the
+code, run `./hive`, and answer its questions. Set up the hub first.
 
 ### 1. Hub: a Linux machine that stays on
 
@@ -57,12 +57,20 @@ It also needs Docker with the Compose plugin.
 
 ```bash
 git clone https://github.com/william-dwe/hivellama && cd hivellama
-./hive hub up           # builds and starts it, then prints its address and port
-./hive hub admin-key    # for your first sign-in
+./hive
 ```
 
-Open `http://<hub>:11600/dashboard`, where `<hub>` is the hub's Tailscale address. Sign in with the
-admin key and set a password in **Settings**.
+Choose **Hub**. The first time, it takes you through four steps:
+
+1. Start the hub: choose **Yes**.
+2. Add a worker: enter a name for your first device, such as `my-mac`. Copy the key it shows.
+3. Choose a model: choose **Yes** to edit `config/hive.yaml`, then enter a model from the
+   [Ollama library](https://ollama.com/library), such as `qwen3:0.6b`, its type, the worker, and its
+   size in GB.
+4. Connect a client: it shows the base URL and, if you want, the API key for your tools.
+
+Then choose **Dashboard** in the menu. It shows the address and the admin key for your first sign-in.
+Set a password in **Settings** there.
 
 ### 2. A worker on a Mac (Apple Silicon)
 
@@ -70,34 +78,38 @@ No Go, Docker or Ollama to install.
 
 ```bash
 git clone https://github.com/william-dwe/hivellama && cd hivellama
-./hive worker up --hub 'http://<hub>:11600' --name my-mac
+./hive
 ```
 
-At the key prompt, press Enter. Open the link it prints and select **Approve** in the dashboard.
-The worker then downloads its own copy of Ollama and runs in this terminal. Ctrl+C stops both.
+Choose **Worker**. Enter the hub's URL (`http://<hub>:11600`, where `<hub>` is its Tailscale address) and
+the worker name, press Enter three times to keep the default limits, and choose **Yes** to start. Then
+paste the key from the hub, or press Enter and approve the device in the dashboard.
+
+The worker downloads its own copy of Ollama, then the model, and runs in this terminal. Ctrl+C stops
+it. To start it again later, run `./hive worker up`.
 
 ### 3. A worker on Linux
 
 It needs Docker with the Compose plugin. **The Linux worker containers have not been tried on a
-real device yet, as far as we know.** Reports are welcome.
+real device yet, as far as we know.** Reports are welcome. Use a different device from the hub: see
+[Known limits](#known-limits).
 
 ```bash
 git clone https://github.com/william-dwe/hivellama && cd hivellama
-./hive worker up --hub 'http://<hub>:11600' --name my-linux-box
-./hive worker logs
-./hive worker down
+./hive
 ```
 
-For an NVIDIA GPU, install the NVIDIA Container Toolkit and put `HIVE_GPU=1` before
-`./hive worker up`. Use a different device from the hub: see [Known limits](#known-limits).
+Choose **Worker** and answer the same questions as on a Mac. If the device has NVIDIA's `nvidia-smi`, it
+also asks whether to use the GPU, which needs the NVIDIA Container Toolkit. The worker runs in the
+background: `./hive worker logs` follows its log and `./hive worker down` stops it.
 
-### 4. Give the worker a model
+### More models and devices
 
-In the dashboard, open **Models**, select **Add model**, enter a name from the
-[Ollama library](https://ollama.com/library), such as `qwen3:0.6b`, and tick the worker. It
-starts the download at its next check-in.
+In the dashboard, **Models** > **Add model** gives a worker another model, and **Hive Workers** >
+**Add worker** adds a device.
 
-More on all of this, such as updating and adding workers with a key: [docs/SETUP.md](docs/SETUP.md).
+Prefer commands to menus, or need to update? See
+[docs/SETUP.md](docs/SETUP.md#setting-up-with-commands).
 
 ## Use it from your tools
 
@@ -127,7 +139,8 @@ the same base URL and key. If you had connected a device to 9router directly, re
 
 ## How much a worker shares
 
-Add these to `./hive worker up`. They are remembered.
+The guided setup asks for the first three. You can also add any of these to `./hive worker up`; they are
+remembered.
 
 | Option | Default | Meaning |
 |---|---|---|

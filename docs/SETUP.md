@@ -1,6 +1,38 @@
 # Setup reference
 
-The [README](../README.md) has the quick start. This page has the details.
+The [README](../README.md) has the quick start with the guided setup, `./hive`. This page has the same
+steps as commands, and the details.
+
+## Setting up with commands
+
+First get the code on each device:
+
+```bash
+git clone https://github.com/william-dwe/hivellama && cd hivellama
+```
+
+On the hub's machine:
+
+```bash
+./hive hub up           # builds and starts it, then prints its address and port
+./hive hub admin-key    # for your first sign-in at http://<hub>:11600/dashboard
+```
+
+On a worker, with the hub's Tailscale address for `<hub>`:
+
+```bash
+./hive worker up --hub 'http://<hub>:11600' --name my-mac
+```
+
+On Linux with an NVIDIA GPU:
+
+```bash
+HIVE_GPU=1 ./hive worker up --hub 'http://<hub>:11600' --name my-linux-box
+```
+
+At the key prompt, paste the worker's key, or press Enter to approve the device in the dashboard. Then
+give the worker a model: **Models** > **Add model** in the dashboard. To start a worker again later,
+`./hive worker up` is enough (with `HIVE_GPU=1` again for the GPU).
 
 ## Hub commands
 
