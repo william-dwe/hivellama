@@ -3,8 +3,9 @@ import { Adapters } from '../features/adapters/Adapters'
 import { ApiError, call, type Model, type ModelSpec, type ModelType, type NewKey, type Overview, type Session, type Usage as UsageData } from '../shared/api/api'
 import { ask, ConfirmHost } from '../shared/ui/confirm'
 import { Dialog } from '../shared/ui/Dialog'
+import { Secret } from '../shared/ui/Secret'
 import { Approve } from '../features/workers/Approve'
-import { Endpoint, Secret } from '../features/keys/Endpoint'
+import { Endpoint } from '../features/keys/Endpoint'
 import { deletes, TYPES } from '../features/models/types'
 import { Icon, type IconName } from '../shared/ui/icons'
 import { Login } from '../features/auth/Login'
@@ -13,6 +14,7 @@ import { Models } from '../features/models/Models'
 import { Settings } from '../features/settings/Settings'
 import { isDark, toggleTheme } from '../shared/lib/theme'
 import { Usage } from '../features/usage/Usage'
+import { AddWorker } from '../features/workers/AddWorker'
 import { Workers } from '../features/workers/Workers'
 
 // The revision is the one the form was filled from, so a change made meanwhile
@@ -50,6 +52,7 @@ export function App() {
   const [lost, setLost] = useState('') // why the last refresh failed
   const [newKey, setNewKey] = useState<NewKey | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
+  const [adding, setAdding] = useState(false) // a worker
   const latest = useRef(0) // drops replies that a newer refresh has overtaken
 
   const loadSession = useCallback(async () => {
@@ -68,6 +71,7 @@ export function App() {
     setData(null)
     setNewKey(null)
     setEditing(null)
+    setAdding(false)
     setError('')
     void loadSession()
   }, [loadSession])
@@ -105,6 +109,7 @@ export function App() {
     const show = () => {
       setPlace(currentPage())
       setEditing(null)
+      setAdding(false)
       setError('')
     }
     addEventListener('hashchange', show)
@@ -136,7 +141,10 @@ export function App() {
 
   const workerPath = (name: string) => `/workers/${encodeURIComponent(name)}`
 
-  const addWorker = (name: string) => change(async () => setNewKey(await call<NewKey>('POST', '/workers', { name })))
+  const addWorker = (name: string) => change(async () => {
+    setNewKey(await call<NewKey>('POST', '/workers', { name }))
+    setAdding(false)
+  })
 
   async function rotate(name: string) {
     const yes = await ask({ title: `Give ${name} a new key?`, action: 'Replace key', danger: true,
@@ -199,7 +207,7 @@ export function App() {
   if (!data) return <div className="signin">{alert}</div>
 
   const { title, about, icon } = PAGES[page]
-  const closeForm = () => { setEditing(null); setError('') }
+  const closeForm = () => { setEditing(null); setAdding(false); setError('') }
   return (
     <div className="shell">
       <aside className="sidebar pane">
@@ -248,7 +256,7 @@ export function App() {
         </header>
         <div className="scroll-region">
           <div className="content">
-            {!editing && alert}
+            {!editing && !adding && alert}
             {!session.password_set && (
               <p className="alert warn">
                 No password set yet. <a href="#/settings">Set one in Settings</a>.
@@ -260,7 +268,7 @@ export function App() {
                 onPasswordSet={() => void loadSession()} onTheme={changeTheme} />
             )}
             {page === 'approve' && <Approve code={sub} run={run} />}
-            {page === 'workers' && <Workers workers={data.workers} onAdd={addWorker} onRotate={rotate} onRevoke={revoke} />}
+            {page === 'workers' && <Workers workers={data.workers} onAdd={() => { setError(''); setAdding(true) }} onRotate={rotate} onRevoke={revoke} />}
             {page === 'models' && (
               <>
                 {data.differs_from_file && (
@@ -285,6 +293,11 @@ export function App() {
         <Dialog label={editing.model ? `Edit ${editing.model.name}` : 'Add model'} onClose={closeForm}>
           <ModelForm key={editing.model?.name ?? ''} model={editing.model} initialType={editing.type}
             workers={data.workers.map(w => w.name)} error={error} onSave={saveModel} onCancel={closeForm} />
+        </Dialog>
+      )}
+      {adding && (
+        <Dialog label="Add worker" onClose={closeForm}>
+          <AddWorker error={error} onAdd={addWorker} onCancel={closeForm} />
         </Dialog>
       )}
       {newKey && (

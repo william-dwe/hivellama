@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
 // Open dialogs, the newest last: Escape only reaches the one on top.
 const open: object[] = []
@@ -8,7 +8,9 @@ export function Dialog({ label, onClose, children }: { label: string; onClose?: 
   const ref = useRef<HTMLDialogElement>(null)
   const close = useRef(onClose)
   close.current = onClose
-  useEffect(() => {
+  // A layout effect closes the dialog while it is still in the page: closed any
+  // later, the browser does not give focus back to the button that opened it.
+  useLayoutEffect(() => {
     const dialog = ref.current!
     const me = {}
     open.push(me)

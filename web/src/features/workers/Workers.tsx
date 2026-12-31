@@ -1,41 +1,37 @@
-import { useState, type FormEvent } from 'react'
 import type { Worker } from '../../shared/api/api'
 import { Icon } from '../../shared/ui/icons'
 import { Badge } from '../../shared/ui/Badge'
 import { gb } from '../../shared/lib/format'
+import { HiveMap } from './HiveMap'
+import { Disk, Memory } from './Share'
+import { StartOnDevice } from './StartOnDevice'
 
 type Props = {
   workers: Worker[]
-  onAdd: (name: string) => Promise<boolean>
+  onAdd: () => void
   onRotate: (name: string) => void
   onRevoke: (name: string) => void
 }
 
 export function Workers({ workers, onAdd, onRotate, onRevoke }: Props) {
-  const [name, setName] = useState('')
+  return (
+    <>
+      <HiveMap workers={workers} />
+      <List workers={workers} onAdd={onAdd} onRotate={onRotate} onRevoke={onRevoke} />
+      <StartOnDevice />
+    </>
+  )
+}
 
-  async function add(event: FormEvent) {
-    event.preventDefault()
-    if (await onAdd(name.trim())) setName('')
-  }
-
+function List({ workers, onAdd, onRotate, onRevoke }: Props) {
   return (
     <section className="card">
       <div className="card-head">
-        <h2 className="with-icon"><Icon name="bee" />Hive Workers</h2>
-        <form className="inline-form" onSubmit={add}>
-          <input value={name} onChange={e => setName(e.target.value)} required maxLength={63} aria-label="New worker name"
-            placeholder="new-worker-name" pattern="[a-z0-9][a-z0-9\-]*" title="lowercase letters, digits and dashes" />
-          <button className="btn primary"><Icon name="plus" />Add worker</button>
-        </form>
+        <h2 className="with-icon"><Icon name="bee" />List of Workers</h2>
+        <button type="button" className="btn primary" onClick={onAdd}><Icon name="plus" />Add worker</button>
       </div>
-      <p className="muted">
-        Or start on the device. The first time, run <code>git clone https://github.com/william-dwe/hivellama && cd hivellama</code>.
-        Then, inside the clone, run <code>./hive</code>, choose Worker and enter the hub URL <code>{location.origin}</code>.
-        At the key prompt, press Enter and <a href="#/approve">approve its code</a>.
-      </p>
       <div className="table-wrap">
-        <table>
+        <table className="workers">
           <thead>
             <tr><th>Name</th><th>State</th><th>Memory</th><th>Disk</th><th>Installed</th><th aria-label="Actions" /></tr>
           </thead>
@@ -51,7 +47,10 @@ export function Workers({ workers, onAdd, onRotate, onRevoke }: Props) {
 
 function Row({ w, onRotate, onRevoke }: { w: Worker } & Pick<Props, 'onRotate' | 'onRevoke'>) {
   const seen = w.state !== 'never_seen'
-  const loaded = new Set(seen ? w.loaded : [])
+  // A worker that starts out draining has sent only its name and address.
+  const reported = seen && !!(w.ollama_version || w.ram_bytes)
+  const loaded = new Set(w.loaded ?? [])
+  const parallel = w.limits?.max_parallel
   return (
     <tr>
       <td>
@@ -59,30 +58,33 @@ function Row({ w, onRotate, onRevoke }: { w: Worker } & Pick<Props, 'onRotate' |
         {seen && (
           <>
             <div className="muted">{w.address}</div>
-            <div className="muted">Ollama {w.ollama_version}</div>
+            {w.ollama_version && <div className="muted">Ollama {w.ollama_version}</div>}
+            {reported && parallel !== undefined && (
+              <div className="muted">
+                {parallel ? `${parallel} ${parallel === 1 ? 'request' : 'requests'} at once` : 'no request limit'}
+              </div>
+            )}
           </>
         )}
       </td>
       <td>
         <Badge state={w.state} />
         {seen && <div className="muted">seen {new Date(w.last_seen).toLocaleTimeString()}</div>}
+        {reported && w.state !== 'online' && <div className="muted">values as last reported</div>}
       </td>
+      {reported ? (
+        <>
+          <td><Memory w={w} /></td>
+          <td><Disk w={w} /></td>
+        </>
+      ) : (
+        <>
+          <td>{seen ? <span className="muted">not reported</span> : '—'}</td>
+          <td>{seen ? <span className="muted">not reported</span> : '—'}</td>
+        </>
+      )}
       <td>
-        {seen ? (
-          <>
-            {gb(w.ram_bytes)}
-            <div className="muted">
-              {w.limits.max_memory_bytes ? `models up to ${gb(w.limits.max_memory_bytes)}` : 'any model that fits'}
-            </div>
-            <div className="muted">
-              {w.limits.max_parallel ? `${w.limits.max_parallel} requests at once` : 'no request limit'}
-            </div>
-          </>
-        ) : '—'}
-      </td>
-      <td>{seen ? <Disk w={w} /> : '—'}</td>
-      <td>
-        {seen && w.installed.map(m => (
+        {w.installed?.map(m => (
           <div key={m.name} className="installed">
             {m.name}
             <div className="muted">{gb(m.size)}{loaded.has(m.name) ? ', loaded' : ''}</div>
@@ -96,22 +98,5 @@ function Row({ w, onRotate, onRevoke }: { w: Worker } & Pick<Props, 'onRotate' |
         </div>
       </td>
     </tr>
-  )
-}
-
-// With a limit, the bar is how much of the shared space the models already take.
-function Disk({ w }: { w: Worker }) {
-  const used = (w.installed ?? []).reduce((sum, m) => sum + m.size, 0)
-  const limit = w.limits?.max_disk_bytes
-  return (
-    <>
-      {limit ? (
-        <>
-          {gb(used)} of {gb(limit)}
-          <progress className={used > limit * 0.9 ? 'full' : ''} max={limit} value={used} aria-label="Shared disk used" />
-        </>
-      ) : <>{gb(used)} used</>}
-      <div className="muted">{gb(w.free_disk_bytes ?? 0)} free on device</div>
-    </>
   )
 }
