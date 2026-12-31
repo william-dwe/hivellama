@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, call, type Access, type Key, type NewKey } from '../../shared/api/api'
 import { ask } from '../../shared/ui/confirm'
 import { Dialog } from '../../shared/ui/Dialog'
-import { copy } from '../../shared/lib/clipboard'
 import { Icon } from '../../shared/ui/icons'
+import { Secret } from '../../shared/ui/Secret'
 
 const ACCESS: Record<Access, string> = { inference: 'Use models', viewer: 'Read overview' }
 
@@ -185,29 +185,5 @@ function KeyForm({ onSave, onClose, onLateError }: KeyFormProps) {
         <button className="btn primary" disabled={busy}>Create key</button>
       </div>
     </form>
-  )
-}
-
-export function Secret({ value, visible = false, copyLabel = 'Copy' }: { value: string; visible?: boolean; copyLabel?: string }) {
-  const [shown, setShown] = useState(visible)
-  const [note, setNote] = useState('')
-  return (
-    <div className="secret">
-      <code>{shown ? value : `${value.slice(0, 9)}${'•'.repeat(12)}${value.slice(-4)}`}</code>
-      {!visible && (
-        <button type="button" className="btn ghost icon" aria-label={shown ? 'Hide' : 'Show'} title={shown ? 'Hide' : 'Show'}
-          onClick={() => setShown(!shown)}><Icon name="eye" /></button>
-      )}
-      <button type="button" className="btn ghost icon" aria-label={copyLabel} title={copyLabel}
-        onClick={async () => {
-          const done = await copy(value)
-          if (!done) setShown(true)
-          setNote(done ? 'copied' : 'select and copy it by hand')
-          setTimeout(() => setNote(''), 2500)
-        }}>
-        <Icon name="copy" />
-      </button>
-      {note && <span className="muted">{note}</span>}
-    </div>
   )
 }
