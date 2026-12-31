@@ -4,6 +4,15 @@ Run models on your own devices, over Tailscale, behind one OpenAI-compatible end
 A **hub** routes requests; a **worker** on each device runs them with Ollama.
 Design: [DESIGN.md](DESIGN.md).
 
+## Quick start
+
+```bash
+git clone https://github.com/william-dwe/hivellama && cd hivellama
+./hive          # guided setup for a hub or a worker
+```
+
+The sections below are the same steps as commands.
+
 ## Hub (Linux with Docker and Tailscale)
 
 ```bash
@@ -17,12 +26,15 @@ Assign models in `config/hive.yaml`.
 
 ## Worker on a Mac (Apple Silicon)
 
-You need only Tailscale. `add-worker` on the hub prints the two commands:
+You need Tailscale and git; no Go or Docker. Get a key with `add-worker` on the hub.
 
 ```bash
-curl -fu <name> http://<hub>:11600/hive/download/darwin-arm64 -o hive && chmod +x hive
-./hive worker up --hub http://<hub>:11600 --name <name>
+git clone https://github.com/william-dwe/hivellama && cd hivellama
+./hive worker up      # asks for the hub URL, worker name and key once
 ```
+
+The address and name are saved in `worker.env` (ignored by git; edit it to change them), the
+key in `~/.config/hivellama`. Delete `bin/hive-worker` and run it again to update the worker.
 
 The worker downloads a pinned Ollama into `~/.hivellama`, checks its checksum, and runs it on
 `127.0.0.1:11501`. It doesn't touch an Ollama you installed yourself, but that one still uses
@@ -45,6 +57,11 @@ You need Docker and Tailscale.
 | `--max-memory <GB>` | 70% of RAM | Largest model accepted, counting file size plus a fifth |
 | `--max-disk <GB>` | 50 | All downloaded models together |
 | `--max-parallel <n>` | 2 | Requests at once; extra ones go to another worker or get 429 |
+| `--keep-unused <time>` | `10m` | How long an unassigned model stays on disk (`24h`, `0s`, `never`) |
+
+**Unused models are deleted.** Once `hive.yaml` no longer assigns a model to a worker, the
+worker removes it after `--keep-unused`. This applies to the Ollama that Hivellama runs; an
+Ollama of your own (`--ollama`) is never touched.
 
 Set them with `worker up`; they are remembered. The memory limit is per model: two models
 loaded together can use more. On Linux, `HIVE_OLLAMA_MEM=8g` adds a hard cap on system memory

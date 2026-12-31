@@ -92,7 +92,8 @@ Cross-model and cloud fallback stay in 9router combos (chat only).
 5. The worker forwards only the three inference endpoints. Ollama's pull, delete and
    create APIs are never exposed.
 6. Only `hive.yaml` triggers downloads. A request for an unknown model returns 404.
-7. v1 never deletes models.
+7. A worker deletes a model 10 minutes after the hub stops assigning it to that worker
+   (`--keep-unused`), and only from an Ollama that Hivellama runs for itself.
 8. No telemetry.
 9. Keys never go in git or on a command line. They live in files with mode `0600`.
 10. Logs never contain prompts, replies or keys.
@@ -117,7 +118,7 @@ Add one OpenAI-compatible provider: the hub's URL ending in `/v1`, with the clie
 In: macOS (Apple Silicon) and Linux, check-in, manual assignment, model download, the
 three request types, failover, per-device keys, read-only status page.
 
-Out: automatic placement, rerank, model deletion, Windows, Android, Grafana panels.
+Out: automatic placement, rerank, Windows, Android, Grafana panels.
 
 ## Build order
 

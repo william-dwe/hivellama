@@ -21,6 +21,8 @@ type OllamaRepository interface {
 	Loaded(ctx context.Context) ([]string, error)
 	Pull(ctx context.Context, model string, progress func(status string, total uint64)) error
 	KeepLoaded(ctx context.Context, model string, t entity.ModelType) error
+	// Delete unloads a model and removes it from disk.
+	Delete(ctx context.Context, model string) error
 }
 
 type OllamaRepositoryImpl struct {
@@ -139,4 +141,22 @@ func (r *OllamaRepositoryImpl) KeepLoaded(ctx context.Context, model string, t e
 	defer res.Body.Close()
 	_, err = io.Copy(io.Discard, res.Body)
 	return err
+}
+
+func (r *OllamaRepositoryImpl) Delete(ctx context.Context, model string) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	// A model kept loaded would otherwise stay in memory. Which call unloads it
+	// depends on its type, which is no longer known; failing is harmless.
+	for _, path := range []string{"/api/generate", "/api/embed"} {
+		if res, err := r.call(ctx, http.MethodPost, path, map[string]any{"model": model, "keep_alive": 0}); err == nil {
+			res.Body.Close()
+			break
+		}
+	}
+	res, err := r.call(ctx, http.MethodDelete, "/api/delete", map[string]any{"model": model})
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
 }

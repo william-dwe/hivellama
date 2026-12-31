@@ -25,6 +25,10 @@ type WorkerUsecase interface {
 type WorkerConfig struct {
 	Name, Address, Key, OllamaURL, OllamaPort string
 	Limits                                    entity.Limits
+	// Models the hub no longer assigns are deleted after KeepUnused, but only
+	// from an Ollama that belongs to Hivellama alone.
+	OwnsOllama bool
+	KeepUnused time.Duration // negative: never delete
 
 	Ollama   repository.OllamaRepository
 	Hub      repository.HubRepository
@@ -47,11 +51,12 @@ type WorkerUsecaseImpl struct {
 	warmed  map[string]time.Time
 	busy    bool // one download at a time
 	sizes   map[string]uint64
+	unused  map[string]time.Time // when each model was first seen unassigned
 	active  int
 }
 
 func NewWorkerUsecase(c WorkerConfig) *WorkerUsecaseImpl {
-	return &WorkerUsecaseImpl{WorkerConfig: c, pulling: map[string]string{}, failed: map[string]time.Time{}, warmed: map[string]time.Time{}}
+	return &WorkerUsecaseImpl{WorkerConfig: c, pulling: map[string]string{}, failed: map[string]time.Time{}, warmed: map[string]time.Time{}, unused: map[string]time.Time{}}
 }
 
 func (u *WorkerUsecaseImpl) Auth(key string) error {
@@ -139,6 +144,7 @@ func (u *WorkerUsecaseImpl) Sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	u.prune(ctx, rep.Installed, reply.Keep)
 	have := entity.Worker{Report: rep}
 	for _, m := range reply.Models {
 		size, ok := have.InstalledSize(m.Name)
@@ -150,6 +156,42 @@ func (u *WorkerUsecaseImpl) Sync(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// prune deletes models that have been unassigned for KeepUnused, so that a
+// mistake in the hub's config can be undone before anything is lost.
+func (u *WorkerUsecaseImpl) prune(ctx context.Context, installed []entity.InstalledModel, keep []string) {
+	if !u.OwnsOllama || u.KeepUnused < 0 || keep == nil {
+		return
+	}
+	wanted := map[string]bool{}
+	for _, name := range keep {
+		wanted[entity.CanonicalName(name)] = true
+	}
+	for _, m := range installed {
+		name := entity.CanonicalName(m.Name)
+		since, seen := u.unused[name]
+		switch {
+		case wanted[name]:
+			delete(u.unused, name)
+			continue
+		case !seen:
+			since = time.Now()
+			u.unused[name] = since
+			if u.KeepUnused > 0 {
+				slog.Info("model is no longer assigned", "model", m.Name, "delete_in", u.KeepUnused)
+			}
+		}
+		if time.Since(since) < u.KeepUnused {
+			continue
+		}
+		if err := u.Ollama.Delete(ctx, m.Name); err != nil {
+			slog.Warn("could not delete unused model", "model", m.Name, "error", err)
+			continue
+		}
+		delete(u.unused, name)
+		slog.Info("deleted unused model", "model", m.Name, "freed_bytes", m.Size)
+	}
 }
 
 func (u *WorkerUsecaseImpl) Drain(ctx context.Context) error {

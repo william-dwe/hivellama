@@ -31,6 +31,8 @@ services:
     environment:
       HIVE_HOME: /var/lib/hive
       HIVE_OLLAMA: http://127.0.0.1:11501
+      # That Ollama serves only this worker, so unused models may be deleted.
+      HIVE_OLLAMA_DEDICATED: "1"
       HIVE_ADDRESS: "${HIVE_BIND:?run through ./hive}"
       OLLAMA_MODELS: /models
     volumes:

@@ -24,6 +24,9 @@ type WorkerOptions struct {
 	Address           string
 	Port, ManagedPort uint16
 	Limits            entity.Limits
+	// DedicatedOllama says that OllamaURL serves Hivellama only.
+	DedicatedOllama bool
+	KeepUnused      time.Duration // negative: never delete models
 }
 
 // CheckOllamaURL accepts only a loopback Ollama and returns its port.
@@ -79,6 +82,7 @@ func RunWorker(ctx context.Context, o WorkerOptions) error {
 	ollamaCtx, stopOllama := context.WithCancel(context.Background())
 	var ollamaExited <-chan error
 	modelsDir := ""
+	owns := o.OllamaURL == "" || o.DedicatedOllama
 	defer func() {
 		stopOllama()
 		if ollamaExited != nil {
@@ -110,6 +114,7 @@ func RunWorker(ctx context.Context, o WorkerOptions) error {
 	addr := netip.AddrPortFrom(ip, o.Port).String()
 	worker := usecase.NewWorkerUsecase(usecase.WorkerConfig{
 		Name: o.Name, Address: addr, Key: o.Key, OllamaURL: o.OllamaURL, OllamaPort: port, Limits: o.Limits,
+		OwnsOllama: owns, KeepUnused: o.KeepUnused,
 		Ollama:   repository.NewOllamaRepository(o.OllamaURL),
 		Hub:      repository.NewHubRepository(o.HubURL, o.Key),
 		Host:     host,

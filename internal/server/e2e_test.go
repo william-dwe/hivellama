@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,6 +32,7 @@ type fakeOllama struct {
 	installed []string
 	pulled    []string
 	warmed    []string
+	deleted   []string
 }
 
 func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +54,9 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/pull":
 		f.installed, f.pulled = append(f.installed, in.Model), append(f.pulled, in.Model)
 		io.WriteString(w, "{\"status\":\"success\"}\n")
+	case "/api/delete":
+		f.installed = slices.DeleteFunc(f.installed, func(n string) bool { return n+":latest" == in.Model })
+		f.deleted = append(f.deleted, in.Model)
 	case "/api/embed", "/api/generate":
 		f.warmed = append(f.warmed, in.Model)
 	default:
@@ -335,4 +340,57 @@ func TestDownloadChecksChecksum(t *testing.T) {
 	if _, err := os.Stat(path); err == nil {
 		t.Error("kept the bad file")
 	}
+}
+
+func TestWorkerDeletesUnassignedModels(t *testing.T) {
+	cases := []struct {
+		name  string
+		owns  bool
+		after time.Duration
+		keep  []string
+		want  []string
+	}{
+		{"unassigned", true, 0, []string{"qwen", "huge"}, []string{"old:latest"}},
+		{"nothing assigned", true, 0, []string{}, []string{"qwen:latest", "huge:latest", "old:latest"}},
+		{"not yet due", true, time.Hour, []string{}, nil},
+		{"never", true, -1, []string{}, nil},
+		{"someone else's Ollama", false, 0, []string{}, nil},
+		{"older hub", true, 0, nil, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			o := &fakeOllama{installed: []string{"qwen", "huge", "old"}}
+			s := httptest.NewServer(o)
+			defer s.Close()
+			w := usecase.NewWorkerUsecase(usecase.WorkerConfig{Name: "alpha", OwnsOllama: c.owns, KeepUnused: c.after,
+				Ollama: repository.NewOllamaRepository(s.URL), Hub: fixedHub{Keep: c.keep}, Host: &host{}})
+			if err := w.Sync(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(o.deleted, c.want) {
+				t.Errorf("deleted %v, want %v", o.deleted, c.want)
+			}
+		})
+	}
+}
+
+// The hub lists a model too big for the worker in Keep, so it is not deleted.
+func TestHubKeepsAssignedModelsThatDoNotFit(t *testing.T) {
+	r := newRig(t)
+	o := r.ollamas["alpha"]
+	o.installed = append(o.installed, "huge", "old")
+	w := r.workers["alpha"].(*usecase.WorkerUsecaseImpl)
+	w.OwnsOllama = true
+	r.sync(t)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !slices.Equal(o.deleted, []string{"old:latest"}) {
+		t.Errorf("deleted %v", o.deleted)
+	}
+}
+
+type fixedHub entity.CheckinReply
+
+func (h fixedHub) Checkin(context.Context, entity.Report) (entity.CheckinReply, error) {
+	return entity.CheckinReply(h), nil
 }

@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/term"
 
@@ -29,6 +30,7 @@ const usage = `usage:
   hive hub client-key | admin-key
   hive worker up|config [--hub http://<hub>:11600] [--name <name>]
        [--max-memory <GB>] [--max-disk <GB>] [--max-parallel <n>]
+       [--keep-unused <10m|never>]
        [--port 11500] [--ollama <URL of your own Ollama>]`
 
 func env(name, fallback string) string {
@@ -101,6 +103,7 @@ type workerFile struct {
 	MaxMemoryGB float64 `json:"max_memory_gb"` // 0 means 70% of RAM
 	MaxDiskGB   float64 `json:"max_disk_gb"`
 	MaxParallel int     `json:"max_parallel"`
+	KeepUnused  string  `json:"keep_unused"` // a duration, or "never"
 }
 
 // worker saves settings and the key, so later runs need no arguments, then
@@ -113,7 +116,7 @@ func worker(ctx context.Context, args []string, run bool) error {
 	dir := env("HIVE_HOME", filepath.Join(home, ".config", "hivellama"))
 	host, _ := os.Hostname()
 	host, _, _ = strings.Cut(strings.ToLower(host), ".")
-	cfg := workerFile{Name: host, Port: 11500, MaxDiskGB: 50, MaxParallel: 2}
+	cfg := workerFile{Name: host, Port: 11500, MaxDiskGB: 50, MaxParallel: 2, KeepUnused: "10m"}
 	if runtime.GOOS != "darwin" {
 		cfg.Ollama = "http://127.0.0.1:11434"
 	}
@@ -130,6 +133,7 @@ func worker(ctx context.Context, args []string, run bool) error {
 	f.Float64Var(&cfg.MaxMemoryGB, "max-memory", cfg.MaxMemoryGB, "largest model to accept, GB (0: 70% of RAM)")
 	f.Float64Var(&cfg.MaxDiskGB, "max-disk", cfg.MaxDiskGB, "space for models, GB")
 	f.IntVar(&cfg.MaxParallel, "max-parallel", cfg.MaxParallel, "requests at once")
+	f.StringVar(&cfg.KeepUnused, "keep-unused", cfg.KeepUnused, `delete a model this long after it is unassigned, or "never"`)
 	port := f.Uint("port", uint(cfg.Port), "worker port")
 	if err := f.Parse(args); err != nil {
 		return err
@@ -141,6 +145,12 @@ func worker(ctx context.Context, args []string, run bool) error {
 		return errors.New("limits must be positive")
 	}
 	cfg.Port = uint16(*port)
+	keepUnused := time.Duration(-1)
+	if cfg.KeepUnused != "never" {
+		if keepUnused, err = time.ParseDuration(cfg.KeepUnused); err != nil || keepUnused < 0 {
+			return errors.New(`--keep-unused must be a duration such as 10m or 24h, or "never"`)
+		}
+	}
 	// Set by the Linux container, which brings its own Ollama.
 	if v := os.Getenv("HIVE_OLLAMA"); v != "" {
 		cfg.Ollama = v
@@ -177,7 +187,8 @@ func worker(ctx context.Context, args []string, run bool) error {
 	return server.RunWorker(ctx, server.WorkerOptions{
 		Name: cfg.Name, HubURL: cfg.Hub, Key: key, Port: cfg.Port, Limits: limits,
 		OllamaURL: cfg.Ollama, ManagedPort: 11501, RuntimeDir: filepath.Join(home, ".hivellama"),
-		Address: os.Getenv("HIVE_ADDRESS"),
+		Address:         os.Getenv("HIVE_ADDRESS"),
+		DedicatedOllama: os.Getenv("HIVE_OLLAMA_DEDICATED") == "1", KeepUnused: keepUnused,
 	})
 }
 

@@ -95,9 +95,13 @@ func (u *HubUsecaseImpl) Checkin(key string, r entity.Report) (entity.CheckinRep
 	}
 	w := entity.Worker{Report: r, LastSeen: u.Now()}
 	u.Workers.Save(w)
-	reply.Models = []entity.Assignment{}
+	reply.Models, reply.Keep = []entity.Assignment{}, []string{}
 	for _, m := range u.Config.Models() {
-		if slices.Contains(m.Workers, w.Name) && u.misfit(m, w) == "" {
+		if !slices.Contains(m.Workers, w.Name) {
+			continue
+		}
+		reply.Keep = append(reply.Keep, m.Name)
+		if u.misfit(m, w) == "" {
 			reply.Models = append(reply.Models, entity.Assignment{Name: m.Name, Type: m.Type, KeepLoaded: m.KeepLoaded})
 		}
 	}

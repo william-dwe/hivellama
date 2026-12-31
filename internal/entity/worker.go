@@ -44,6 +44,9 @@ type Assignment struct {
 
 type CheckinReply struct {
 	Models []Assignment `json:"models"`
+	// Keep is every model assigned to the worker, including ones that don't fit
+	// it right now. Nil means an older hub, and the worker then deletes nothing.
+	Keep []string `json:"keep"`
 }
 
 type Worker struct {

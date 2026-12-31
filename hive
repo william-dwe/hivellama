@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Entry point on Linux: the hub and workers both run in Docker.
-# On a Mac, use the ready-built worker program from the hub instead.
+# Linux: the hub and workers both run in Docker.
+# Run `./hive` on its own for a guided setup.
+# Mac: `./hive worker up` fetches the ready-built worker from the hub and runs it.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")"
 
@@ -23,6 +24,35 @@ worker_compose() {
   compose "${files[@]}" "$@"
 }
 
+# The hub address is private, so it lives in worker.env (ignored by git).
+mac_worker_up() {
+  local conf=worker.env bin=bin/hive-worker key
+  local keyfile="${HIVE_HOME:-$HOME/.config/hivellama}/worker.key"
+  # shellcheck disable=SC1090
+  [ -f "$conf" ] && . "./$conf"
+  if [ -z "${HIVE_HUB:-}" ] || [ -z "${HIVE_NAME:-}" ]; then
+    read -rp "Hub URL (http://<hub>:11600): " HIVE_HUB
+    read -rp "Worker name: " HIVE_NAME
+    printf 'HIVE_HUB=%q\nHIVE_NAME=%q\n' "$HIVE_HUB" "$HIVE_NAME" > "$conf"
+  fi
+  if ts serve status --json 2>/dev/null | grep -Eq '(localhost|127\.0\.0\.1):11501'; then
+    die "a Tailscale Serve rule exposes Ollama's port 11501: remove it first"
+  fi
+  if [ ! -x "$bin" ]; then
+    [ "$(uname -m)" = arm64 ] || die "the Mac worker needs Apple Silicon"
+    if [ -s "$keyfile" ]; then key=$(cat "$keyfile")
+    else read -rsp "Key for $HIVE_NAME: " key; echo; fi
+    mkdir -p bin
+    # The key goes to curl on stdin so it does not show in the process list.
+    printf 'user = "%s:%s"\n' "$HIVE_NAME" "$key" |
+      curl -fsS -K - -o "$bin.tmp" "${HIVE_HUB%/}/hive/download/darwin-arm64" ||
+      die "download failed: check $conf and the key"
+    chmod +x "$bin.tmp" && mv "$bin.tmp" "$bin"
+    (umask 077; mkdir -p "$(dirname "$keyfile")" && printf '%s\n' "$key" > "$keyfile")
+  fi
+  exec "$bin" worker up --hub "$HIVE_HUB" --name "$HIVE_NAME" "$@"
+}
+
 case "${1:-}" in
   hub)
     case "${2:-}" in
@@ -37,7 +67,7 @@ case "${1:-}" in
       add-worker)
         compose exec -T hub /hive "${@:1}"
         url="http://$(compose port hub 11600)"
-        printf '\nOn a Mac (asks for the key above twice):\n  curl -fu %s %s/hive/download/darwin-arm64 -o hive && chmod +x hive\n  ./hive worker up --hub %s --name %s\n' "$3" "$url" "$url" "$3"
+        printf '\nOn a Mac:\n  git clone https://github.com/william-dwe/hivellama && cd hivellama\n  ./hive worker up   # hub URL %s, name %s, and the key above\n' "$url" "$3"
         ;;
       remove-worker|client-key|admin-key)
         compose exec -T hub /hive "${@:1}" ;;
@@ -45,7 +75,10 @@ case "${1:-}" in
     esac
     ;;
   worker)
-    [ "$(uname)" = Linux ] || die "on a Mac, download the worker from the hub (see README)"
+    if [ "$(uname)" = Darwin ]; then
+      [ "${2:-}" = up ] || die "on a Mac: ./hive worker up [--max-memory GB ...]; Ctrl+C stops it"
+      mac_worker_up "${@:3}"
+    fi
     mkdir -p data/worker data/ollama && chmod 700 data/worker
     case "${2:-}" in
       up)
@@ -62,5 +95,10 @@ case "${1:-}" in
       *) die "usage: ./hive worker up [--hub URL --name NAME --max-memory GB ...]|down|logs" ;;
     esac
     ;;
-  *) die "usage: ./hive hub ... | ./hive worker ..." ;;
+  ""|setup)
+    [ -t 0 ] && [ -t 1 ] || die "usage: ./hive [setup] | ./hive hub ... | ./hive worker ..."
+    . scripts/setup.sh
+    wizard
+    ;;
+  *) die "usage: ./hive [setup] | ./hive hub ... | ./hive worker ..." ;;
 esac

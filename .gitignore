@@ -3,3 +3,4 @@
 /config/hive.yaml
 *.key
 .env
+worker.env
