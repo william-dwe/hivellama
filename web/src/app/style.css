@@ -228,3 +228,7 @@ select:disabled { opacity: .55; }
 .key-row.off > strong, .key-row.off .secret code { opacity: .45; }
 .key-row .switch { min-width: 4.5rem; }
 .key-actions { display: flex; gap: .5rem; }
+
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; }
+.facts dt { opacity: 0.65; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }

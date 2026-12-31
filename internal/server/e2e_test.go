@@ -100,7 +100,7 @@ func (h *host) Exposure(context.Context, string) string { return h.exposure }
 
 type rig struct {
 	hub     *httptest.Server
-	admin   usecase.AdminUsecase
+	admin   usecase.CredentialUsecase
 	client  string
 	workers map[string]usecase.WorkerUsecase
 	hosts   map[string]*host
@@ -123,7 +123,7 @@ func newRigWith(t *testing.T, config string, installed ...string) *rig {
 		t.Fatal(err)
 	}
 	keys := repository.NewKeyRepository(filepath.Join(dir, "keys.json"))
-	r := &rig{admin: usecase.NewAdminUsecase(keys), workers: map[string]usecase.WorkerUsecase{},
+	r := &rig{admin: usecase.NewCredentialUsecase(keys), workers: map[string]usecase.WorkerUsecase{},
 		hosts: map[string]*host{}, servers: map[string]*httptest.Server{}, ollamas: map[string]*fakeOllama{}}
 	if err := r.admin.Init(); err != nil {
 		t.Fatal(err)
@@ -135,8 +135,9 @@ func newRigWith(t *testing.T, config string, installed ...string) *rig {
 	adapters := file_repository.NewAdapterRepository(filepath.Join(dir, "adapters.json"))
 	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: keys, Config: cfg, Adapters: adapters,
 		Workers: workers, Upstream: route{to, repository.NewUpstreamRepository()}})
+	dashboard := usecase.NewDashboardUsecase(usecase.DashboardConfig{Keys: keys, Config: cfg, Workers: workers, AdapterRepo: adapters})
 	r.hub = httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, dir),
-		handler.NewAdminHandler(hub, usecase.NewManageUsecase(usecase.ManageConfig{Keys: keys, Config: cfg, Workers: workers, AdapterRepo: adapters}), usage)))
+		handler.NewAdminHandler(hub, dashboard, usage, usecase.NewJoinHiveUsecase(keys, dashboard, nil))))
 	t.Cleanup(r.hub.Close)
 
 	for i, name := range []string{"alpha", "beta"} {

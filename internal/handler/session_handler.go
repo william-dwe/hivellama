@@ -16,7 +16,7 @@ func cookie(value string, maxAge int) *http.Cookie {
 func (h *AdminHandler) Session() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		set, err := h.manage.PasswordSet()
+		set, err := h.dashboard.PasswordSet()
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -35,7 +35,7 @@ func (h *AdminHandler) Login() http.HandlerFunc {
 			writeAPIError(w, errorlist.ErrUnauthorized)
 			return
 		}
-		token, lifetime, err := h.manage.Login(in.Password, source(r))
+		token, lifetime, err := h.dashboard.Login(in.Password, source(r))
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -48,7 +48,7 @@ func (h *AdminHandler) Login() http.HandlerFunc {
 func (h *AdminHandler) Logout() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if token := h.session(r); token != "" {
-			h.manage.Logout(token)
+			h.dashboard.Logout(token)
 			http.SetCookie(w, cookie("", -1))
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -64,7 +64,7 @@ func (h *AdminHandler) SetPassword() http.HandlerFunc {
 			writeAPIError(w, errorlist.ErrWeakPassword)
 			return
 		}
-		if err := h.manage.SetPassword(in.Password, h.session(r), source(r)); err != nil {
+		if err := h.dashboard.SetPassword(in.Password, h.session(r), source(r)); err != nil {
 			writeAPIError(w, err)
 			return
 		}

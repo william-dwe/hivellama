@@ -50,8 +50,6 @@ ask() {
   done
 }
 
-NAME_RE='^[a-z0-9][a-z0-9-]{0,62}$'
-
 check_tailscale() {
   TSIP=$(ts ip -4 2>/dev/null | head -n1)
   [ -n "$TSIP" ] && { ok "Tailscale is up ($TSIP)"; return 0; }
@@ -121,7 +119,7 @@ hub_add_worker() {
   hub_cmd add-worker "$WORKER" || { bad "could not add $WORKER"; return 1; }
   cat <<TXT
 
-  Copy the key now. Then, on that device:
+  Copy the key now, or skip it and approve the device when it asks. On that device:
     git clone https://github.com/william-dwe/hivellama && cd hivellama
     ./hive                 # choose "Worker"
     Hub URL:     http://$TSIP:11600
@@ -227,7 +225,8 @@ hub_menu() {
 
 worker_setup() {
   title "Worker"
-  note "A worker lends this device to the hub. You need its name and key from the hub."
+  note "A worker lends this device to the hub. You need the hub's address."
+  note "Paste the key of a worker added on the dashboard, or approve this device there."
   local os
   os=$(uname)
   check_tailscale || { pause; return; }
@@ -253,7 +252,7 @@ worker_setup() {
   case $HIVE_HUB in
     *"//$TSIP:"*) bad "Known limit: a worker on the hub's own machine may not be reachable by the hub." ;;
   esac
-  ask "Worker name, as added on the hub" "$NAME_RE" "$HIVE_NAME"
+  ask "Worker name (lowercase letters, digits, dashes)" "$NAME_RE" "${HIVE_NAME:-$(default_name)}"
   HIVE_NAME=$ANSWER
 
   local keyfile flags=()

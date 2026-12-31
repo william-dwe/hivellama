@@ -35,12 +35,19 @@ requests, tokens and speed.
 
 ## Worker on a Mac (Apple Silicon)
 
-You need Tailscale and git; no Go or Docker. Get a key with `add-worker` on the hub.
+You need Tailscale and git; no Go or Docker.
 
 ```bash
 git clone https://github.com/william-dwe/hivellama && cd hivellama
-./hive worker up      # asks for the hub URL, worker name and key once
+./hive worker up      # asks for the hub URL and a worker name, once
 ```
+
+There are two ways to give the device its key:
+
+- **Dashboard first:** add the worker under **Hive Workers**, run the command it shows, and
+  paste the key.
+- **Device first:** run `./hive worker up` and press Enter at the key prompt. It prints a link;
+  open it, sign in to the dashboard and select **Approve**.
 
 The address and name are saved in `worker.env` (ignored by git; edit it to change them), the
 key in `~/.config/hivellama`. Delete `bin/hive-worker` and run it again to update the worker.

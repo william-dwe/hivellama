@@ -55,7 +55,7 @@ func match(k repository.Keys, secret, access string) (string, bool) {
 
 func validAccess(a string) bool { return a == AccessInference || a == AccessViewer }
 
-func (u *ManageUsecaseImpl) ListKeys() ([]KeyInfo, error) {
+func (u *DashboardUsecaseImpl) ListKeys() ([]KeyInfo, error) {
 	k, err := u.Keys.Load()
 	if err != nil {
 		return nil, err
@@ -63,7 +63,7 @@ func (u *ManageUsecaseImpl) ListKeys() ([]KeyInfo, error) {
 	return allKeys(k), nil
 }
 
-func (u *ManageUsecaseImpl) AddKey(name, access, source string) (string, error) {
+func (u *DashboardUsecaseImpl) AddKey(name, access, source string) (string, error) {
 	switch {
 	case !entity.ValidWorkerName(name) || name == DefaultKeyName || name == ViewerKeyName:
 		return "", errorlist.ErrInvalidKeyName
@@ -90,7 +90,7 @@ func added(k *repository.Keys, name string) int {
 }
 
 // ChangeKey turns a key on or off, or changes an added key's permission.
-func (u *ManageUsecaseImpl) ChangeKey(name string, enabled *bool, access, source string) error {
+func (u *DashboardUsecaseImpl) ChangeKey(name string, enabled *bool, access, source string) error {
 	err := u.Keys.Update(func(k *repository.Keys) error {
 		i := added(k, name)
 		if i < 0 && name != DefaultKeyName && name != ViewerKeyName {
@@ -117,7 +117,7 @@ func (u *ManageUsecaseImpl) ChangeKey(name string, enabled *bool, access, source
 }
 
 // RotateKey replaces a key's secret.
-func (u *ManageUsecaseImpl) RotateKey(name, source string) (string, error) {
+func (u *DashboardUsecaseImpl) RotateKey(name, source string) (string, error) {
 	key := repository.NewKey()
 	err := u.Keys.Update(func(k *repository.Keys) error {
 		switch name {
@@ -140,7 +140,7 @@ func (u *ManageUsecaseImpl) RotateKey(name, source string) (string, error) {
 	return key, err
 }
 
-func (u *ManageUsecaseImpl) RemoveKey(name, source string) error {
+func (u *DashboardUsecaseImpl) RemoveKey(name, source string) error {
 	err := u.Keys.Update(func(k *repository.Keys) error {
 		i := added(k, name)
 		if i < 0 {

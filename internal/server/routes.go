@@ -48,6 +48,12 @@ func HubRoutes(h *handler.HubHandler, a *handler.AdminHandler) http.Handler {
 	mux.Handle("PUT "+api+"/adapters", a.SaveAdapters())
 	mux.Handle("GET "+api+"/usage", a.Usage())
 	mux.HandleFunc("GET /hive/download/{platform}", h.Download)
+	// A device with no key yet asks to join; the admin approves.
+	mux.HandleFunc("POST /hive/join", a.RequestJoin)
+	mux.HandleFunc("POST /hive/join/poll", a.CollectJoin)
+	mux.Handle("GET "+api+"/joins/{code}", a.Join())
+	mux.Handle("POST "+api+"/joins/{code}/approve", a.ApproveJoin())
+	mux.Handle("DELETE "+api+"/joins/{code}", a.RejectJoin())
 	return middleware.Log(mux)
 }
 

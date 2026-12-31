@@ -217,3 +217,22 @@ to let the vision adapter know what a model can read.
 - A server-side consumer keeps its key on its server. One that holds the admin key must do its
   own user login, because whoever can use its page has admin rights on the hub.
 - Traffic stays inside Tailscale.
+
+## Joining without a key
+
+A device with no key asks to join, and the admin approves it on the dashboard
+(`/dashboard#/approve/<code>`). The first two calls need no key and take
+`Content-Type: application/json`.
+
+| Call | Does |
+|---|---|
+| `POST /hive/join` `{"name"}` | `201 {"code","token","expires_in"}` |
+| `POST /hive/join/poll` `{"token"}` | `202` while waiting; once approved, `200 {"name","key"}`, one time; `404` if rejected, used or expired |
+| `GET /hive/api/v1/joins/{code}` | admin: `{"code","name","address","expires_at","replaces","approved"}` |
+| `POST /hive/api/v1/joins/{code}/approve` | admin: approves |
+| `DELETE /hive/api/v1/joins/{code}` | admin: rejects |
+
+The **code** names a request and collects nothing. The **token** collects the key and stays on
+the device. A request lasts 10 minutes and is lost when the hub restarts. Each address may ask
+5 times a minute, and 20 requests may wait at once. The key is made when it is collected, so an
+existing worker of that name keeps its key until then.

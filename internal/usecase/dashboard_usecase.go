@@ -14,8 +14,8 @@ import (
 	"github.com/william-dwe/hivellama/internal/repository/file_repository"
 )
 
-// ManageUsecase is what the admin API may do. source is the caller's IP.
-type ManageUsecase interface {
+// DashboardUsecase is what the admin API may do. source is the caller's IP.
+type DashboardUsecase interface {
 	// AuthRead accepts the admin or viewer key; AuthWrite the admin key only.
 	AuthRead(key, source string) error
 	AuthWrite(key, source string) error
@@ -46,7 +46,7 @@ type ManageUsecase interface {
 	SaveSettings(s entity.Settings, source string) error
 }
 
-type ManageConfig struct {
+type DashboardConfig struct {
 	Keys    repository.KeyRepository
 	Config  repository.ConfigRepository
 	Workers repository.WorkerRepository
@@ -68,9 +68,9 @@ type failures struct {
 	since time.Time
 }
 
-type ManageUsecaseImpl struct {
-	ManageConfig
-	admin AdminUsecase
+type DashboardUsecaseImpl struct {
+	DashboardConfig
+	credentials CredentialUsecase
 
 	models sync.Mutex // one change to the model list at a time
 
@@ -81,17 +81,17 @@ type ManageUsecaseImpl struct {
 	sessions map[string]time.Time // token -> expiry
 }
 
-func NewManageUsecase(c ManageConfig) *ManageUsecaseImpl {
+func NewDashboardUsecase(c DashboardConfig) *DashboardUsecaseImpl {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &ManageUsecaseImpl{ManageConfig: c, admin: NewAdminUsecase(c.Keys), failed: map[string]failures{}, sessions: map[string]time.Time{}}
+	return &DashboardUsecaseImpl{DashboardConfig: c, credentials: NewCredentialUsecase(c.Keys), failed: map[string]failures{}, sessions: map[string]time.Time{}}
 }
 
-func (u *ManageUsecaseImpl) AuthRead(key, source string) error  { return u.auth(key, source, false) }
-func (u *ManageUsecaseImpl) AuthWrite(key, source string) error { return u.auth(key, source, true) }
+func (u *DashboardUsecaseImpl) AuthRead(key, source string) error  { return u.auth(key, source, false) }
+func (u *DashboardUsecaseImpl) AuthWrite(key, source string) error { return u.auth(key, source, true) }
 
-func (u *ManageUsecaseImpl) auth(key, source string, write bool) error {
+func (u *DashboardUsecaseImpl) auth(key, source string, write bool) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	f := u.window(source)
@@ -122,8 +122,8 @@ func (u *ManageUsecaseImpl) auth(key, source string, write bool) error {
 	return errorlist.ErrUnauthorized
 }
 
-func (u *ManageUsecaseImpl) AddWorker(name, source string) (string, error) {
-	key, err := u.admin.AddWorker(name)
+func (u *DashboardUsecaseImpl) AddWorker(name, source string) (string, error) {
+	key, err := u.credentials.AddWorker(name)
 	if err != nil {
 		return "", err
 	}
@@ -132,8 +132,8 @@ func (u *ManageUsecaseImpl) AddWorker(name, source string) (string, error) {
 	return key, nil
 }
 
-func (u *ManageUsecaseImpl) RotateWorker(name, source string) (string, error) {
-	key, err := u.admin.RotateWorker(name)
+func (u *DashboardUsecaseImpl) RotateWorker(name, source string) (string, error) {
+	key, err := u.credentials.RotateWorker(name)
 	if err != nil {
 		return "", err
 	}
@@ -142,10 +142,10 @@ func (u *ManageUsecaseImpl) RotateWorker(name, source string) (string, error) {
 }
 
 // RemoveWorker revokes the key first, then takes the worker off every model.
-func (u *ManageUsecaseImpl) RemoveWorker(name, source string) error {
+func (u *DashboardUsecaseImpl) RemoveWorker(name, source string) error {
 	u.models.Lock()
 	defer u.models.Unlock()
-	if err := u.admin.RemoveWorker(name); err != nil {
+	if err := u.credentials.RemoveWorker(name); err != nil {
 		return err
 	}
 	u.Workers.Delete(name)
@@ -163,7 +163,7 @@ func (u *ManageUsecaseImpl) RemoveWorker(name, source string) error {
 
 // edit applies change if rev still names the models, and returns the new
 // revision. The caller holds u.models.
-func (u *ManageUsecaseImpl) edit(rev string, change func([]entity.Model) ([]entity.Model, error)) (string, error) {
+func (u *DashboardUsecaseImpl) edit(rev string, change func([]entity.Model) ([]entity.Model, error)) (string, error) {
 	next, err := u.Config.Update(func(models []entity.Model) ([]entity.Model, error) {
 		switch {
 		case rev == "":
@@ -188,7 +188,7 @@ func named(name string) func(entity.Model) bool {
 	return func(m entity.Model) bool { return entity.CanonicalName(m.Name) == entity.CanonicalName(name) }
 }
 
-func (u *ManageUsecaseImpl) PutModel(rev string, m entity.Model, source string) (string, error) {
+func (u *DashboardUsecaseImpl) PutModel(rev string, m entity.Model, source string) (string, error) {
 	u.models.Lock()
 	defer u.models.Unlock()
 	next, err := u.edit(rev, func(models []entity.Model) ([]entity.Model, error) {
@@ -207,7 +207,7 @@ func (u *ManageUsecaseImpl) PutModel(rev string, m entity.Model, source string) 
 	return next, err
 }
 
-func (u *ManageUsecaseImpl) check(m entity.Model) error {
+func (u *DashboardUsecaseImpl) check(m entity.Model) error {
 	invalid := func(why string) error { return fmt.Errorf("%w: %s", errorlist.ErrInvalidModel, why) }
 	switch {
 	case !entity.ValidModelName(m.Name):
@@ -232,7 +232,7 @@ func (u *ManageUsecaseImpl) check(m entity.Model) error {
 	return nil
 }
 
-func (u *ManageUsecaseImpl) DeleteModel(rev, name, source string) (string, error) {
+func (u *DashboardUsecaseImpl) DeleteModel(rev, name, source string) (string, error) {
 	u.models.Lock()
 	defer u.models.Unlock()
 	next, err := u.edit(rev, func(models []entity.Model) ([]entity.Model, error) {
@@ -249,7 +249,7 @@ func (u *ManageUsecaseImpl) DeleteModel(rev, name, source string) (string, error
 }
 
 // window is source's count of wrong keys; the caller holds u.mu.
-func (u *ManageUsecaseImpl) window(source string) failures {
+func (u *DashboardUsecaseImpl) window(source string) failures {
 	now := u.Now()
 	f := u.failed[source]
 	if now.Sub(f.since) >= failureWindow {

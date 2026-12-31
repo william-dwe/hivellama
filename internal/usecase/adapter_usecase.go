@@ -31,9 +31,9 @@ func (u *HubUsecaseImpl) adapters() entity.Adapters {
 }
 
 // Adapters is what the admin page edits.
-func (u *ManageUsecaseImpl) Adapters() (entity.Adapters, error) { return u.AdapterRepo.Load() }
+func (u *DashboardUsecaseImpl) Adapters() (entity.Adapters, error) { return u.AdapterRepo.Load() }
 
-func (u *ManageUsecaseImpl) SaveAdapters(a entity.Adapters, source string) error {
+func (u *DashboardUsecaseImpl) SaveAdapters(a entity.Adapters, source string) error {
 	invalid := func(why string, v ...any) error {
 		return fmt.Errorf("%w: "+why, append([]any{errorlist.ErrInvalidAdapter}, v...)...)
 	}

@@ -90,6 +90,20 @@ func (w Worker) HasLoaded(model string) bool {
 	return false
 }
 
+// JoinLifetime is how long a device may wait to be approved and collect its key.
+const JoinLifetime = 10 * time.Minute
+
+// PendingWorker is a device that has asked to become a worker and is not yet one.
+type PendingWorker struct {
+	Code    string    `json:"code"` // names it on the dashboard; fetches nothing
+	Name    string    `json:"name"`
+	Address string    `json:"address"` // where it asked from
+	Expires time.Time `json:"expires_at"`
+	// Replaces: a worker of that name exists, and approving ends its key.
+	Replaces bool `json:"replaces"`
+	Approved bool `json:"approved"`
+}
+
 var workerName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 func ValidWorkerName(name string) bool { return workerName.MatchString(name) }
