@@ -10,9 +10,14 @@ export type Worker = {
   ollama_version: string
   ram_bytes: number
   free_disk_bytes: number
+  free_disk_unknown?: boolean
+  downloading: boolean // free disk already lacks a partial model that is not in installed
+  // Missing from an older worker. seconds is what the average covers, at most 300.
+  memory_use?: { average_percent: number; seconds: number }
   limits: { max_memory_bytes: number; max_disk_bytes: number; max_parallel: number }
   installed: { name: string; size: number }[]
   loaded: string[]
+  in_flight: number // requests the hub has with it now
 }
 
 export type ModelSpec = {

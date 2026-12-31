@@ -3,6 +3,7 @@ package entity
 import (
 	"net/netip"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -23,6 +24,27 @@ type Report struct {
 	Pulling       map[string]string `json:"pulling,omitempty"` // model -> progress or error
 	Draining      bool              `json:"draining"`
 	Limits
+
+	// FreeDiskUnknown says the 0 in FreeDiskBytes is a failed reading, not a full disk.
+	FreeDiskUnknown bool `json:"free_disk_unknown,omitempty"`
+
+	// MemoryUse is nil from an older worker, or one that cannot read it.
+	MemoryUse *MemoryUse `json:"memory_use,omitempty"`
+}
+
+// MemoryWindow is how far back a worker averages its memory use.
+const MemoryWindow = 5 * time.Minute
+
+// MemoryUse is the device's memory in use, by everything on it, averaged over
+// the last Seconds. That is less than MemoryWindow just after a start.
+type MemoryUse struct {
+	AveragePercent float64 `json:"average_percent"`
+	Seconds        int     `json:"seconds"`
+}
+
+// Valid is false for values that cannot be true: a running device uses some memory.
+func (m *MemoryUse) Valid() bool {
+	return m != nil && m.AveragePercent > 0 && m.AveragePercent <= 100 && m.Seconds >= 0
 }
 
 // Limits is how much a worker's owner is willing to share; 0 means no limit.
@@ -35,6 +57,9 @@ type Limits struct {
 
 // FitsMemory allows a fifth on top of the model's file size for running it.
 func FitsMemory(size, limit uint64) bool { return limit == 0 || size+size/5 <= limit }
+
+// PullFailed starts the text in Report.Pulling of a download that failed.
+const PullFailed = "failed: "
 
 type Assignment struct {
 	Name       string    `json:"name"`
@@ -79,6 +104,17 @@ func (w Worker) UsedDisk() (n uint64) {
 		n += m.Size
 	}
 	return n
+}
+
+// Downloading is true while a download runs. What it has fetched is gone from the
+// free disk, but not yet in UsedDisk. Failed ones stay in Pulling with their reason.
+func (w Worker) Downloading() bool {
+	for _, progress := range w.Pulling {
+		if !strings.HasPrefix(progress, PullFailed) {
+			return true
+		}
+	}
+	return false
 }
 
 func (w Worker) HasLoaded(model string) bool {

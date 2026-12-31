@@ -58,8 +58,8 @@ models:
 
 The worker calls the hub every 10 seconds.
 
-- Sends: name, tailnet address, RAM, free disk, Ollama version, installed and loaded
-  models, download progress.
+- Sends: name, tailnet address, RAM and its average use over 5 minutes, free disk, Ollama
+  version, installed and loaded models, download progress.
 - Receives: the models it should have and which to keep loaded.
 - On shutdown it sends "draining", and the hub stops sending it new requests.
 - A worker that misses 3 check-ins is offline.

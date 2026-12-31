@@ -43,9 +43,10 @@ func (h oneModelHub) Checkin(_ context.Context, r entity.Report) (entity.Checkin
 
 type closedHost struct{}
 
-func (closedHost) RAMBytes() uint64                        { return 48e9 }
-func (closedHost) FreeDiskBytes() uint64                   { return 100e9 }
-func (closedHost) Exposure(context.Context, string) string { return "" }
+func (closedHost) RAMBytes() uint64                               { return 48e9 }
+func (closedHost) MemoryUsedBytes(context.Context) (uint64, bool) { return 0, false }
+func (closedHost) FreeDiskBytes() (uint64, bool)                  { return 100e9, true }
+func (closedHost) Exposure(context.Context, string) string        { return "" }
 
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
