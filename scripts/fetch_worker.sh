@@ -7,11 +7,12 @@ QUIET=30     # seconds without data before saying so
 LOG_EVERY=30 # seconds between lines in a log file, at most
 GIVE_UP=300  # seconds without data before stopping
 
-# The terminal's width, or nothing when stderr is not a terminal.
+# The terminal's width, or nothing when there is none. fetch_worker keeps stderr
+# as 3.
 columns() {
   local size
-  [ -t 2 ] && [ "${TERM:-dumb}" != dumb ] || return 0
-  size=$(stty size <&2 2>/dev/null) || size=
+  [ -t 3 ] && [ "${TERM:-dumb}" != dumb ] || return 0
+  size=$(stty size <&3) || size=
   size=${size#* }
   if [ "${size:-0}" -gt 0 ]; then echo "$size"; else echo 80; fi
 }
@@ -38,62 +39,98 @@ first_fit() {
   printf '%s' "${text:0:width}"
 }
 
-# The last value of a header, in curl's dump of them.
-header() { tr -d '\r' < "$1" 2>/dev/null | sed -n "s/^$2 *//p" | tail -n 1; }
-
-# fetch_worker <hub> <name> <key file> <program>
-fetch_worker() {
-  local url=$1/hive/download/darwin-arm64 program=$4 tmp= pid= why=
-  say "Downloading the worker program from the hub."
-  # A process in the background does not get Ctrl+C, so curl is stopped here.
-  trap 'kill $pid 2>/dev/null; rm -rf "$tmp"; [ -z "$(columns)" ] || printf "\r\033[K" >&2; exit 130' INT TERM HUP
-  mkdir -p "$(dirname "$program")"
-  tmp=$(mktemp -d "$program.XXXXXX") || die "cannot write next to $program"
-  : > "$tmp/body"
-  # The key goes to curl on stdin so it does not show in the process list.
-  printf 'user = "%s:%s"\n' "$2" "$(cat "$3")" |
-    curl -s -S -N -K - -D "$tmp/head" -o "$tmp/body" "$url" 2>"$tmp/error" &
-  pid=$!
-  watch_fetch "$pid" "$tmp" || why="no data for $(span "$GIVE_UP")"
-  if [ -n "$why" ]; then kill "$pid" 2>/dev/null || true; fi
-  if ! wait "$pid" 2>/dev/null && [ -z "$why" ]; then why=$(tail -n 1 "$tmp/error"); fi
-  if [ -z "$why" ]; then
-    why=$(header "$tmp/head" 'HTTP[^ ]*')
-    if [ "${why%% *}" = 200 ]; then why=; else why="the hub answered HTTP ${why%% *}"; fi
-  fi
-  if [ -z "$why" ]; then chmod +x "$tmp/body" && mv "$tmp/body" "$program" || why="could not save $program"; fi
-  rm -rf "$tmp"
-  trap - INT TERM HUP
-  [ -z "$why" ] || die "the worker program download failed: $why
-Check the connection to the hub, then run ./hive worker up again. The download starts from the beginning"
+# reply <folder>: the status and Content-Length of the last reply in curl's dump
+# of the headers. Nothing if that reply is not complete.
+reply() {
+  awk '{ sub(/\r$/, "") }
+    /^HTTP\// { code = $2; size = ""; whole = 0 }
+    tolower($1) == "content-length:" { size = $2 }
+    $0 == "" { whole = 1 }
+    END { if (whole) print code, size }' "$1/head"
 }
 
-# watch_fetch <pid> <folder>: shows progress until curl ends. Fails if no data
-# comes for GIVE_UP seconds.
-watch_fetch() {
-  local pid=$1 tmp=$2 start=$SECONDS now last=0 done=0 total=0 n i speed left width
-  local moved=0 printed=0 tenth=0 step stalled= was= text eta sizes seen
-  seen=(0) # bytes at each second, for the speed over the last ten
-  while kill -0 "$pid" 2>/dev/null; do
-    sleep 0.5
+# whole <folder>: true only if the hub answered 200 and all of the body is here.
+whole() {
+  local have code size
+  read -r code size < <(reply "$1") || return 1
+  have=$(wc -c < "$1/body") || return 1
+  [ "$code" = 200 ] && [ "$have" -gt 0 ] && [ "$have" -eq "${size:-$have}" ]
+}
+
+# fetch_worker <hub> <name> <key file> <program>
+#
+# The program appears only after curl succeeded and the body is whole. Anything
+# else is a failure. The body is a subshell, so that every way out of it goes
+# through its exit trap.
+fetch_worker() (
+  program=$4 tmp='' curl='' progress='' why='it ended unexpectedly'
+  set +eu # a cleanup or a drawing that fails must not end it early
+  say "Downloading the worker program from the hub."
+  exec 3>&2 2>/dev/null # only our own messages, on 3; not bash's about ended jobs
+  trap end_fetch EXIT
+  trap 'why=; exit 130' INT TERM HUP
+  mkdir -p "$(dirname "$program")" && tmp=$(mktemp -d "$program.XXXXXX") ||
+    { why="cannot write next to $program"; exit 1; }
+
+  # In the background, because bash runs a trap only between commands and during
+  # wait. The key goes to curl on stdin so it does not show in the process list.
+  printf 'user = "%s:%s"\n' "$2" "$(cat "$3")" |
+    curl -s -S -N -K - --connect-timeout "$GIVE_UP" --speed-limit 1 --speed-time "$GIVE_UP" \
+      -D "$tmp/head" -o "$tmp/body" "$1/hive/download/darwin-arm64" 2>"$tmp/error" &
+  curl=$!
+  # Only draws: nothing here looks at how it ends.
+  show_progress "$curl" "$tmp" &
+  progress=$!
+
+  status=0
+  wait "$curl" || status=$?
+  curl=
+  if [ "$status" = 0 ] && whole "$tmp"; then
+    chmod +x "$tmp/body" && mv "$tmp/body" "$program" && why= && exit 0
+    why="cannot write $program"
+  elif [ "$status" = 28 ]; then why="no data for $(span "$GIVE_UP")"
+  elif [ "$status" != 0 ]; then
+    why=$(tail -n 1 "$tmp/error")
+    why=${why:-curl stopped with status $status}
+  else
+    read -r code size < <(reply "$tmp")
+    if [ "${code:-200}" = 200 ]; then why="the reply was not complete"; else why="the hub answered HTTP $code"; fi
+  fi
+  exit 1
+)
+
+# The only cleanup of fetch_worker, whatever ended it. KILL also ends a process
+# that is paused.
+end_fetch() {
+  trap '' INT TERM HUP
+  # shellcheck disable=SC2086
+  kill -9 $curl $progress
+  wait
+  [ -z "$(columns)" ] || printf '\r\033[K' >&3
+  [ -z "$tmp" ] || rm -rf "$tmp"
+  [ -z "$why" ] || say "hive: the worker program download failed: $why
+Check the connection to the hub, then run ./hive worker up again. The download starts from the beginning" 2>&3
+}
+
+# show_progress <pid> <folder>: draws until that process ends. It runs apart from
+# the download and cannot affect it.
+show_progress() {
+  local pid=$1 tmp=$2 start=$SECONDS now last=0 done=0 total='' n=0 first speed eta width
+  local moved=0 printed=0 tenth=0 step stalled= was text sizes
+  local at=(0) got=(0) # seconds and bytes at each turn, for the speed over the last ten
+  while sleep 1 && kill -0 "$pid"; do
     now=$((SECONDS - start))
     [ "$now" -gt "$last" ] || continue
-    last=$now
-    n=$(($(wc -c < "$tmp/body")))
-    if [ "$n" -gt "$done" ]; then done=$n moved=$now; fi
-    if [ "$total" = 0 ]; then
-      total=$(header "$tmp/head" '[Cc]ontent-[Ll]ength:')
-      [[ $total =~ ^[0-9]+$ ]] || total=0
-    fi
+    last=$now step=$(($(wc -c < "$tmp/body")))
+    if [ "$step" -gt "$done" ]; then done=$step moved=$now; fi
+    [ -n "$total" ] || read -r _ total < <(reply "$tmp")
 
-    seen[now]=$done
-    i=$((now > 10 ? now - 10 : 0))
-    while [ -z "${seen[i]:-}" ]; do i=$((i + 1)); done
-    speed=$(((done - seen[i]) / (now - i)))
-    left=$((total - done)) eta= step=0
-    if [ "$left" -gt 0 ] && [ "$speed" -gt 0 ]; then eta=$(span $((left / speed))); fi
-
-    if [ "$total" -gt 0 ]; then
+    n=$((n + 1)) at[n]=$now got[n]=$done
+    first=$((n > 10 ? n - 10 : 0))
+    speed=$(((done - got[first]) / (now - at[first])))
+    eta= step=0
+    if [ "${total:-0}" -gt 0 ]; then
+      if [ "$speed" -gt 0 ]; then eta=$(span $(((total - done) / speed))); fi
       step=$((done * 10 / total)) text="$((done * 100 / total))%"
       sizes="$text, $(bytes "$done") of $(bytes "$total")"
     elif [ "$done" -gt 0 ]; then
@@ -105,7 +142,7 @@ watch_fetch() {
     if [ $((now - moved)) -ge "$QUIET" ]; then
       stalled="no data for $(span $((now - moved)))"
       set -- "$stalled, still trying ($sizes)" "$stalled, still trying" "$stalled"
-    elif [ "$sizes" = connecting ]; then
+    elif [ "$done" = 0 ]; then
       set -- "connecting ($(span "$now"))"
     else
       speed="$(bytes "$speed")/s"
@@ -115,13 +152,10 @@ watch_fetch() {
 
     width=$(columns)
     if [ -n "$width" ]; then
-      printf '\r\033[K%s' "$(first_fit $((width - 1)) "worker program: $1" "$@")" >&2
+      printf '\r\033[K%s' "$(first_fit $((width - 1)) "worker program: $1" "$@")" >&3
     elif [ "$step" -gt "$tenth" ] || { [ -n "$stalled" ] && [ -z "$was" ]; } || [ $((now - printed)) -ge "$LOG_EVERY" ]; then
-      say "worker program: $1"
+      printf 'worker program: %s\n' "$1" >&3
       printed=$now tenth=$step
     fi
-    if [ $((now - moved)) -ge "$GIVE_UP" ]; then break; fi
   done
-  [ -z "$(columns)" ] || printf '\r\033[K' >&2
-  [ $((last - moved)) -lt "$GIVE_UP" ]
 }

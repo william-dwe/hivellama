@@ -42,7 +42,7 @@ mac_worker_up() {
   resolve_worker
   save_worker
   ensure_key "$keyfile"
-  [ -x "$bin" ] || fetch_worker "$HIVE_HUB" "$HIVE_NAME" "$keyfile" "$bin"
+  [ -x "$bin" ] || fetch_worker "$HIVE_HUB" "$HIVE_NAME" "$keyfile" "$bin" || exit
   exec "$bin" worker up --hub "$HIVE_HUB" --name "$HIVE_NAME" ${REST[@]+"${REST[@]}"}
 }
 
