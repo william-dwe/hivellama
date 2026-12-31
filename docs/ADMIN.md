@@ -176,15 +176,16 @@ tried when one cannot be reached, replies 401, 403, 404, 429 or 5xx, breaks off,
 content. For chat, content is text or a tool call, not a role or reasoning.
 
 - A reply that ends at the token limit (`finish_reason` is `length`) is complete, even with no
-  text or tool call: it is passed on and no other worker is tried. An empty reply that ends in
-  any other way is a failure.
-
+  text or tool call: it is passed on and no other worker is tried.
+- An empty reply that ends normally in another way, such as `stop`, is tried on the next worker.
+  From the last worker it is passed on as it is. One that breaks off, reports an error or has no
+  `finish_reason` is a failure from any worker.
 - A streamed reply is held back, headers too, until its first content, but for at most 20 seconds
   from the worker's headers. After that the hub stays with this worker and passes on what there
   is. Loading a model comes before the headers, so it does not count.
 - A reply that is not streamed is held until it is whole.
 - After content was sent, or when the client leaves, no other worker is tried.
-- When all fail, the client gets the last worker's error reply if it arrives whole within 20
+- When the last worker fails too, the client gets the last worker's error reply if it arrives whole within 20
   seconds, or 502 "every worker that has this model failed to answer".
 - A request can be computed more than once. Usage counts only the reply that was passed on.
 

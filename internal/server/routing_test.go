@@ -510,6 +510,70 @@ func TestRoutingTokenLimitIsACompletedReply(t *testing.T) {
 	r.served(r.stream("qwen"), "beta", "alpha beta")
 }
 
+// A healthy worker may have nothing to say. That is tried elsewhere, but when
+// the last worker says the same, its reply is passed on and is no outage.
+func TestRoutingLastEmptyReplyIsPassedOn(t *testing.T) {
+	empty := func(finish string) string {
+		return `{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":` + finish + `}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`
+	}
+	const failedChunk = `data: {"error":{"message":"out of memory"}}` + "\n\n"
+	for _, workers := range [][]string{{"alpha"}, {"alpha", "beta", "gamma"}} {
+		r := newRoutingRig(t, 0)
+		for _, name := range r.names {
+			if !slices.Contains(workers, name) {
+				r.checkin(name, `,"draining":true`)
+			}
+		}
+		r.save("qwen", "fallback", workers...)
+		asked, last := strings.Join(workers, " "), workers[len(workers)-1]
+		all := func(h http.HandlerFunc) {
+			for _, name := range workers {
+				r.script(name, h)
+			}
+		}
+		for _, chunks := range [][]string{
+			{roleChunk, stopChunk, doneChunk},
+			{reasoningChunk, stopChunk, doneChunk},
+			{roleChunk, stopChunk}, // ends without [DONE]
+			{roleChunk, strings.Replace(stopChunk, "stop", "content_filter", 1), doneChunk},
+		} {
+			all(sse(false, chunks...))
+			a := r.stream("qwen")
+			r.served(a, last, asked)
+			if a.body != strings.Join(chunks, "") {
+				t.Errorf("stream: body %q", a.body)
+			}
+		}
+		all(jsonReply(empty(`"stop"`)))
+		a := r.plain("qwen")
+		r.served(a, last, asked)
+		if a.body != empty(`"stop"`) {
+			t.Errorf("whole: body %q", a.body)
+		}
+
+		// Anything less than a normal end of the last one is still a failure,
+		// whatever the workers before it said.
+		all(sse(false, roleChunk, stopChunk, doneChunk))
+		for name, h := range map[string]http.HandlerFunc{
+			"dropped":                  sse(true, roleChunk),
+			"dropped after the finish": sse(true, roleChunk, stopChunk),
+			"error event":              sse(false, roleChunk, failedChunk),
+			"error after the finish":   sse(false, roleChunk, stopChunk, failedChunk, doneChunk),
+			"no finish reason":         sse(false, roleChunk, doneChunk),
+			"whole, truncated":         truncated,
+			"whole, no finish reason":  jsonReply(empty("null")),
+			"whole, error":             jsonReply(`{"error":{"message":"x"},"choices":[{"message":{},"finish_reason":"stop"}]}`),
+			"whole, nothing":           jsonReply(""),
+		} {
+			r.script(last, h)
+			a := r.stream("qwen")
+			if got := r.called(); a.status != 502 || a.err != nil || !strings.Contains(a.body, "every worker") || got != asked {
+				t.Errorf("%s: %+v, asked %q", name, a, got)
+			}
+		}
+	}
+}
+
 func TestRoutingStopsWhenTheClientLeaves(t *testing.T) {
 	for _, c := range []struct{ kind, body, first string }{
 		{"text/event-stream", `{"model":"qwen","stream":true}`, roleChunk},

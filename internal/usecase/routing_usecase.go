@@ -154,8 +154,8 @@ func (u *HubUsecaseImpl) sendInOrder(ctx context.Context, path, model string, ke
 	return Routed{}, errorlist.ErrWorkersFailed
 }
 
-// try asks one worker and returns its reply once it is fit to pass on. The last
-// worker's error replies are; since is when the reply began to be made.
+// try asks one worker and returns its reply once it is fit to pass on. From the
+// last worker that includes an error, or a normal end with no content; since is when the reply began to be made.
 func (u *HubUsecaseImpl) try(ctx context.Context, path string, w entity.Worker, key string, body []byte, last bool) (_ *http.Response, since time.Time, err error) {
 	since = time.Now()
 	res, err := u.Upstream.Send(ctx, "http://"+w.Address, path, key, body)
@@ -182,7 +182,8 @@ func (u *HubUsecaseImpl) try(ctx context.Context, path string, w entity.Worker, 
 	ok := res.StatusCode >= 200 && res.StatusCode < 300
 	if ok && strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
 		s := newHeldStream(upstream)
-		if since, err = s.hold(path, limit); err != nil {
+		since, err = s.hold(path, limit)
+		if err != nil && !(last && err == errEmptyAnswer) {
 			s.Close()
 			return nil, since, err
 		}
@@ -193,22 +194,31 @@ func (u *HubUsecaseImpl) try(ctx context.Context, path string, w entity.Worker, 
 	if err != nil {
 		return nil, since, err
 	}
-	if ok && !answers(path, b) {
-		return nil, since, errNoContent
+	if ok {
+		answered, finished := inspect(path, b)
+		if !answered && !(last && finished && !reportsError(b)) {
+			return nil, since, errNoContent
+		}
 	}
 	upstream.Close()
 	res.Body = io.NopCloser(bytes.NewReader(b))
 	return res, since, nil
 }
 
-var errNoContent = errors.New("the reply has no content")
+var (
+	errNoContent = errors.New("the reply has no content")
+	// errEmptyAnswer is a stream that ended normally with nothing in it: another
+	// worker may do better, but from the last one it is the answer.
+	errEmptyAnswer = errors.New("the reply ended normally but has no content")
+)
 
-// answers reports whether a whole reply, or one event of a stream, carries
-// something for the client. For chat that is text, a tool call, or word that the
-// token limit was reached: such a reply is complete, however little it says.
-func answers(path string, b []byte) bool {
+// inspect reads a whole reply or one event of a stream. answered means that it
+// carries something for the client, finished that it says why it ended. For chat
+// an answer is text, a tool call, or word that the token limit was reached: such
+// a reply is complete, however little it says.
+func inspect(path string, b []byte) (answered, finished bool) {
 	if path != chatPath {
-		return json.Valid(b)
+		return json.Valid(b), false
 	}
 	type message struct {
 		Content   json.RawMessage `json:"content"`
@@ -222,7 +232,7 @@ func answers(path string, b []byte) bool {
 		} `json:"choices"`
 	}
 	if json.Unmarshal(b, &reply) != nil {
-		return false
+		return false, false
 	}
 	filled := func(v json.RawMessage) bool {
 		s := string(v)
@@ -230,10 +240,11 @@ func answers(path string, b []byte) bool {
 	}
 	for _, c := range reply.Choices {
 		if c.Finish == "length" || filled(c.Message.Content) || filled(c.Message.ToolCalls) || filled(c.Delta.Content) || filled(c.Delta.ToolCalls) {
-			return true
+			answered = true
 		}
+		finished = finished || c.Finish != ""
 	}
-	return false
+	return answered, finished
 }
 
 func reportsError(event []byte) bool {
@@ -285,6 +296,13 @@ func newHeldStream(body io.ReadCloser) *heldStream {
 func (s *heldStream) hold(path string, limit time.Duration) (first time.Time, err error) {
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
+	finished := false
+	empty := func() error {
+		if finished {
+			return errEmptyAnswer
+		}
+		return errNoContent
+	}
 	for {
 		select {
 		case <-timer.C:
@@ -295,20 +313,22 @@ func (s *heldStream) hold(path string, limit time.Duration) (first time.Time, er
 			if data, ok := bytes.CutPrefix(l.b, []byte("data:")); ok {
 				data = bytes.TrimSpace(data)
 				if bytes.Equal(data, []byte("[DONE]")) {
-					return first, errNoContent
+					return first, empty()
 				}
 				if first.IsZero() {
 					first = time.Now()
 				}
-				if answers(path, data) {
+				answered, ended := inspect(path, data)
+				if answered {
 					return first, nil
 				}
+				finished = finished || ended
 				if reportsError(data) {
 					return first, errors.New("the stream reported an error")
 				}
 			}
 			if l.err == io.EOF {
-				return first, errNoContent
+				return first, empty()
 			}
 			if l.err != nil {
 				return first, l.err
