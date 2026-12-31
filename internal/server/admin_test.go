@@ -56,7 +56,7 @@ func newAdminRig(t *testing.T) *adminRig {
 	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: r.keys, Config: cfg, Workers: workers,
 		Upstream: repository.NewUpstreamRepository(), Adapters: adapters, Now: now})
 	manage := usecase.NewManageUsecase(usecase.ManageConfig{Keys: r.keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings, Now: now})
-	s := httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, r.dir), handler.NewAdminHandler(hub, manage, usage)))
+	s := httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, r.dir), handler.NewAdminHandler(hub, manage, usage, usecase.NewJoinHiveUsecase(r.keys, manage, now))))
 	t.Cleanup(s.Close)
 	r.url = s.URL
 	return r

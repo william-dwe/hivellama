@@ -24,7 +24,7 @@ worker_compose() {
   compose "${files[@]}" "$@"
 }
 
-. scripts/join.sh
+. scripts/join_hive.sh
 
 # The hub address is private, so it lives in worker.env (ignored by git).
 mac_worker_up() {

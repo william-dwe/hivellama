@@ -135,8 +135,9 @@ func newRigWith(t *testing.T, config string, installed ...string) *rig {
 	adapters := file_repository.NewAdapterRepository(filepath.Join(dir, "adapters.json"))
 	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: keys, Config: cfg, Adapters: adapters,
 		Workers: workers, Upstream: route{to, repository.NewUpstreamRepository()}})
+	manage := usecase.NewManageUsecase(usecase.ManageConfig{Keys: keys, Config: cfg, Workers: workers, AdapterRepo: adapters})
 	r.hub = httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, dir),
-		handler.NewAdminHandler(hub, usecase.NewManageUsecase(usecase.ManageConfig{Keys: keys, Config: cfg, Workers: workers, AdapterRepo: adapters}), usage)))
+		handler.NewAdminHandler(hub, manage, usage, usecase.NewJoinHiveUsecase(keys, manage, nil))))
 	t.Cleanup(r.hub.Close)
 
 	for i, name := range []string{"alpha", "beta"} {

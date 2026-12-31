@@ -5,8 +5,8 @@ import "time"
 // JoinLifetime is how long a device may wait to be approved and collect its key.
 const JoinLifetime = 10 * time.Minute
 
-// Join is a device asking to become a worker.
-type Join struct {
+// JoinHive is a device asking to become a worker.
+type JoinHive struct {
 	Code    string    `json:"code"` // names the request on the dashboard; fetches nothing
 	Name    string    `json:"name"`
 	Address string    `json:"address"` // where it asked from

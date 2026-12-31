@@ -49,7 +49,7 @@ func (r *adminRig) knows(name, key string) bool {
 	return k.Workers[name] == key
 }
 
-func TestJoin(t *testing.T) {
+func TestJoinHive(t *testing.T) {
 	r := newAdminRig(t)
 	code, token := r.ask("beta")
 
@@ -64,7 +64,7 @@ func TestJoin(t *testing.T) {
 		t.Errorf("before approval: %d %q", status, key)
 	}
 
-	var j entity.Join
+	var j entity.JoinHive
 	json.Unmarshal([]byte(r.want(200, "", "GET", "/joins/"+code, r.admin, "", "")), &j)
 	if j.Name != "beta" || j.Replaces || j.Approved || j.Address == "" {
 		t.Errorf("request: %+v", j)
@@ -103,7 +103,7 @@ func TestJoin(t *testing.T) {
 	}
 }
 
-func TestJoinIsBounded(t *testing.T) {
+func TestJoinHiveIsBounded(t *testing.T) {
 	r := newAdminRig(t)
 	if status, _ := r.device("/hive/join", `{"name":"Bad_Name"}`); status != 400 {
 		t.Error("bad name:", status)

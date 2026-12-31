@@ -42,12 +42,6 @@ type ManageUsecase interface {
 	Adapters() (entity.Adapters, error)
 	SaveAdapters(a entity.Adapters, source string) error
 
-	RequestJoin(name, source string) (entity.Join, string, error)
-	CollectJoin(token, source string) (name, key string, err error)
-	Join(code string) (entity.Join, error)
-	ApproveJoin(code, source string) error
-	RejectJoin(code, source string) error
-
 	Settings() entity.Settings
 	SaveSettings(s entity.Settings, source string) error
 }
@@ -85,16 +79,13 @@ type ManageUsecaseImpl struct {
 	mu       sync.Mutex
 	failed   map[string]failures
 	sessions map[string]time.Time // token -> expiry
-
-	joins map[string]*entity.Join // waiting devices, by the token each holds; under mu
-	asked map[string]failures     // requests to join, by address
 }
 
 func NewManageUsecase(c ManageConfig) *ManageUsecaseImpl {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &ManageUsecaseImpl{joins: map[string]*entity.Join{}, asked: map[string]failures{}, ManageConfig: c, admin: NewAdminUsecase(c.Keys), failed: map[string]failures{}, sessions: map[string]time.Time{}}
+	return &ManageUsecaseImpl{ManageConfig: c, admin: NewAdminUsecase(c.Keys), failed: map[string]failures{}, sessions: map[string]time.Time{}}
 }
 
 func (u *ManageUsecaseImpl) AuthRead(key, source string) error  { return u.auth(key, source, false) }

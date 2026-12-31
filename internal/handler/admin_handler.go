@@ -23,10 +23,11 @@ type AdminHandler struct {
 	hub    usecase.HubUsecase
 	manage usecase.ManageUsecase
 	usage  usecase.UsageUsecase
+	join   usecase.JoinHiveUsecase
 }
 
-func NewAdminHandler(h usecase.HubUsecase, m usecase.ManageUsecase, u usecase.UsageUsecase) *AdminHandler {
-	return &AdminHandler{hub: h, manage: m, usage: u}
+func NewAdminHandler(h usecase.HubUsecase, m usecase.ManageUsecase, u usecase.UsageUsecase, j usecase.JoinHiveUsecase) *AdminHandler {
+	return &AdminHandler{hub: h, manage: m, usage: u, join: j}
 }
 
 // The page is built from web/ into dashboard/dist. A build without it still
@@ -417,7 +418,7 @@ func (h *AdminHandler) RequestJoin(w http.ResponseWriter, r *http.Request) {
 	if !joinRequest(w, r, &in) {
 		return
 	}
-	j, token, err := h.manage.RequestJoin(in.Name, source(r))
+	j, token, err := h.join.Request(in.Name, source(r))
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -434,7 +435,7 @@ func (h *AdminHandler) CollectJoin(w http.ResponseWriter, r *http.Request) {
 	if !joinRequest(w, r, &in) {
 		return
 	}
-	name, key, err := h.manage.CollectJoin(in.Token, source(r))
+	name, key, err := h.join.Collect(in.Token, source(r))
 	switch {
 	case err != nil:
 		writeAPIError(w, err)
@@ -447,7 +448,7 @@ func (h *AdminHandler) CollectJoin(w http.ResponseWriter, r *http.Request) {
 
 func (h *AdminHandler) Join() http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {
-		j, err := h.manage.Join(r.PathValue("code"))
+		j, err := h.join.Get(r.PathValue("code"))
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -456,9 +457,9 @@ func (h *AdminHandler) Join() http.HandlerFunc {
 	})
 }
 
-func (h *AdminHandler) ApproveJoin() http.HandlerFunc { return h.decide(h.manage.ApproveJoin) }
+func (h *AdminHandler) ApproveJoin() http.HandlerFunc { return h.decide(h.join.Approve) }
 
-func (h *AdminHandler) RejectJoin() http.HandlerFunc { return h.decide(h.manage.RejectJoin) }
+func (h *AdminHandler) RejectJoin() http.HandlerFunc { return h.decide(h.join.Reject) }
 
 func (h *AdminHandler) decide(do func(code, source string) error) http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {

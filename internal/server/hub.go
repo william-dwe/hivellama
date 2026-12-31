@@ -73,10 +73,11 @@ func RunHub(ctx context.Context, o HubOptions) error {
 		Upstream: repository.NewUpstreamRepository(), Adapters: adapters,
 	})
 	manage := usecase.NewManageUsecase(usecase.ManageConfig{Keys: keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings})
+	join := usecase.NewJoinHiveUsecase(keys, manage, nil)
 	l, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
 	}
 	slog.Info("hub listening", "address", listen, "models", path)
-	return serve(ctx, l, HubRoutes(handler.NewHubHandler(hub, usage, o.DistDir), handler.NewAdminHandler(hub, manage, usage)))
+	return serve(ctx, l, HubRoutes(handler.NewHubHandler(hub, usage, o.DistDir), handler.NewAdminHandler(hub, manage, usage, join)))
 }
