@@ -192,7 +192,7 @@ a { color: var(--accent); }
 .chips { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
 .chip { padding: .1rem .55rem; border-radius: 99px; background: var(--surface-2); color: var(--muted);
   font-size: 11px; font-weight: 600; white-space: nowrap; text-decoration: none; }
-.chip.link { color: var(--accent); }
+.chip.link:hover { color: var(--text); text-decoration: underline; }
 .switch { display: flex; align-items: center; gap: .5rem; font-weight: 600; cursor: pointer; }
 .switch input { appearance: none; width: 36px; height: 20px; border-radius: 99px; background: var(--surface-2);
   border: 1px solid var(--border); position: relative; cursor: pointer; }
