@@ -10,6 +10,7 @@ export type Worker = {
   ollama_version: string
   ram_bytes: number
   free_disk_bytes: number
+  free_disk_unknown?: boolean
   limits: { max_memory_bytes: number; max_disk_bytes: number; max_parallel: number }
   installed: { name: string; size: number }[]
   loaded: string[]

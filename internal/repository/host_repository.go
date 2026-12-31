@@ -20,7 +20,9 @@ import (
 // HostRepository answers questions about the machine the worker runs on.
 type HostRepository interface {
 	RAMBytes() uint64
-	FreeDiskBytes() uint64
+	// FreeDiskBytes is what is left on the disk that holds the models; known is
+	// false when it could not be read.
+	FreeDiskBytes() (n uint64, known bool)
 	// Exposure says how Ollama on port can be reached from other machines, or "".
 	Exposure(ctx context.Context, port string) string
 }
@@ -54,7 +56,7 @@ func (HostRepositoryImpl) RAMBytes() uint64 {
 	return 0
 }
 
-func (r HostRepositoryImpl) FreeDiskBytes() uint64 {
+func (r HostRepositoryImpl) FreeDiskBytes() (uint64, bool) {
 	dir := r.modelsDir
 	if dir == "" {
 		dir = os.Getenv("OLLAMA_MODELS")
@@ -72,9 +74,9 @@ func (r HostRepositoryImpl) FreeDiskBytes() uint64 {
 	}
 	var st syscall.Statfs_t
 	if syscall.Statfs(dir, &st) != nil {
-		return 0
+		return 0, false
 	}
-	return uint64(st.Bavail) * uint64(st.Bsize)
+	return uint64(st.Bavail) * uint64(st.Bsize), true
 }
 
 // Exposure tries every non-loopback address, and looks for a Tailscale Serve

@@ -114,7 +114,9 @@ func (u *WorkerUsecaseImpl) admit(model string) (func(), error) {
 }
 
 func (u *WorkerUsecaseImpl) report(ctx context.Context) (entity.Report, error) {
-	r := entity.Report{Name: u.Name, Address: u.Address, RAMBytes: u.Host.RAMBytes(), FreeDiskBytes: u.Host.FreeDiskBytes(), Limits: u.Limits}
+	r := entity.Report{Name: u.Name, Address: u.Address, RAMBytes: u.Host.RAMBytes(), Limits: u.Limits}
+	free, known := u.Host.FreeDiskBytes()
+	r.FreeDiskBytes, r.FreeDiskUnknown = free, !known
 	var err error
 	if r.OllamaVersion, err = u.Ollama.Version(ctx); err != nil {
 		return r, err

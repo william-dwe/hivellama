@@ -297,6 +297,11 @@ select:disabled { opacity: .55; }
 .share { width: 9rem; white-space: nowrap; }
 .share progress { width: 100%; }
 .share .no-bar { height: 6px; margin: .3rem 0; }
+.share .bar { position: relative; }
+/* The part of the disk limit the device has no room for. */
+.share .unavailable { position: absolute; inset: 0 0 0 auto; min-width: 3px; border-radius: 0 99px 99px 0;
+  background: repeating-linear-gradient(135deg, var(--muted) 0 1.5px, var(--surface) 1.5px 4px); }
+.share .note-line { margin-top: .2rem; font-size: 12px; white-space: normal; }
 
 /* Commands to run on a device */
 .steps { display: flex; flex-direction: column; gap: .75rem; margin: .75rem 0 0; padding-left: 1.4rem; }

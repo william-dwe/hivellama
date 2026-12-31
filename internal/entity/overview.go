@@ -55,6 +55,8 @@ type WorkerDetails struct {
 	Limits        Limits           `json:"limits"`
 	Installed     []InstalledModel `json:"installed"`
 	Loaded        []string         `json:"loaded"`
+
+	FreeDiskUnknown bool `json:"free_disk_unknown,omitempty"`
 }
 
 type ModelView struct {

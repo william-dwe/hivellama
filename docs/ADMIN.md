@@ -100,6 +100,8 @@ Everything a page needs, in one call. Poll every 5 seconds.
 - Worker `state`: `online`, `draining`, `offline`, `never_seen` (added, never checked in).
   A worker that is `never_seen` has only `name` and `state`. The hub keeps check-ins in memory,
   so after a restart every worker is `never_seen` until it checks in again.
+- `free_disk_bytes` is the free space on the disk that holds the models, which are not part of
+  it. `free_disk_unknown: true` appears when the worker could not read it; the 0 then means nothing.
 - Assignment `state`: `loaded`, `ready`, `downloading` (`detail`: progress), `failed`
   (`detail`: reason), `too_big_memory`, `too_big_disk`, `pending`, `worker_offline`.
   `worker_offline` covers every worker that isn't `online` (draining and never seen too), and

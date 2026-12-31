@@ -23,6 +23,9 @@ type Report struct {
 	Pulling       map[string]string `json:"pulling,omitempty"` // model -> progress or error
 	Draining      bool              `json:"draining"`
 	Limits
+
+	// FreeDiskUnknown says the 0 in FreeDiskBytes is a failed reading, not a full disk.
+	FreeDiskUnknown bool `json:"free_disk_unknown,omitempty"`
 }
 
 // Limits is how much a worker's owner is willing to share; 0 means no limit.
