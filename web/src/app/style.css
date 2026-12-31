@@ -232,3 +232,4 @@ select:disabled { opacity: .55; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; }
 .facts dt { opacity: 0.65; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+.countdown { font-size: 1.4rem; font-variant-numeric: tabular-nums; }

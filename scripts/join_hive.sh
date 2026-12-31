@@ -61,6 +61,18 @@ post() {
     curl -s -m 10 -H 'Content-Type: application/json' -d @- -w '\n%{http_code}' "$HIVE_HUB$1"
 }
 
+# Opens the page where there is a desktop to open it on. Nothing may stay
+# attached to our output, which the caller is reading.
+open_browser() {
+  local opener=
+  [ -t 2 ] || return 1
+  if [ "$(uname)" = Darwin ]; then opener=open
+  elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then opener=xdg-open
+  fi
+  [ -n "$opener" ] && command -v "$opener" >/dev/null 2>&1 || return 1
+  "$opener" "$1" </dev/null >/dev/null 2>&1 &
+}
+
 # Asks the hub to add this device, waits for the admin, and prints the key.
 join_hub() {
   local reply code token url key deadline
@@ -75,10 +87,16 @@ join_hub() {
   [[ $code =~ ^[A-Z0-9]{4}-[A-Z0-9]{4}$ && $token =~ $KEY_RE ]] || { say "The hub's reply was not understood."; return 1; }
   url="$HIVE_HUB/dashboard#/approve/$code"
   say ""
-  say "Approve this worker ($HIVE_NAME) within 10 minutes:"
-  say "  $url"
-  say "Waiting... (Ctrl+C cancels)"
-  if [ "$(uname)" = Darwin ] && [ -t 2 ]; then open "$url" >/dev/null 2>&1 || true; fi
+  say "Approve this worker ($HIVE_NAME) on the hub within 10 minutes."
+  say ""
+  say "  Open this link:"
+  say "    $url"
+  say ""
+  say "  Or go to $HIVE_HUB/dashboard#/approve"
+  say "  and enter the code: $code"
+  say ""
+  if open_browser "$url"; then say "Trying to open the link in your browser."; fi
+  say "Waiting for approval... (Ctrl+C cancels)"
   deadline=$((SECONDS + 600))
   while [ "$SECONDS" -lt "$deadline" ]; do
     sleep "${HIVE_JOIN_INTERVAL:-3}"
