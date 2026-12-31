@@ -18,6 +18,18 @@ type Keys struct {
 	Workers map[string]string `json:"workers"`
 	// Viewer may only read the overview.
 	Viewer string `json:"viewer"`
+	// Clients are the named keys added beside the built-in two.
+	Clients []ClientKey `json:"clients,omitempty"`
+	// Password is the dashboard password, hashed. Empty: none set yet.
+	Password string `json:"password,omitempty"`
+	// Off names the keys that are turned off.
+	Off []string `json:"off,omitempty"`
+}
+
+type ClientKey struct {
+	Name   string `json:"name"`
+	Key    string `json:"key"`
+	Access string `json:"access,omitempty"` // empty means inference
 }
 
 type KeyRepository interface {

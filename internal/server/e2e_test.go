@@ -17,6 +17,7 @@ import (
 	"github.com/william-dwe/hivellama/internal/entity"
 	"github.com/william-dwe/hivellama/internal/handler"
 	"github.com/william-dwe/hivellama/internal/repository"
+	"github.com/william-dwe/hivellama/internal/repository/file_repository"
 	"github.com/william-dwe/hivellama/internal/usecase"
 )
 
@@ -38,9 +39,18 @@ type fakeOllama struct {
 func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var in struct{ Model string }
+	var in struct {
+		Model  string
+		Stream bool
+	}
 	json.NewDecoder(r.Body).Decode(&in)
 	switch r.URL.Path {
+	case "/api/show":
+		caps := `["completion"]`
+		if strings.HasPrefix(in.Model, "seer") {
+			caps = `["completion","vision"]`
+		}
+		io.WriteString(w, `{"details":{"family":"qwen3","parameter_size":"751M","quantization_level":"Q4_K_M"},"model_info":{"qwen3.context_length":40960},"capabilities":`+caps+`}`)
 	case "/api/version":
 		io.WriteString(w, `{"version":"0.35.0"}`)
 	case "/api/tags":
@@ -60,8 +70,15 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/embed", "/api/generate":
 		f.warmed = append(f.warmed, in.Model)
 	default:
+		if in.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+			io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":11}}\n\n")
+			io.WriteString(w, "data: [DONE]\n\n")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"from":"`+f.name+`"}`)
+		io.WriteString(w, `{"from":"`+f.name+`","usage":{"prompt_tokens":3,"completion_tokens":5}}`)
 	}
 }
 
@@ -91,7 +108,10 @@ type rig struct {
 	ollamas map[string]*fakeOllama
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T) *rig { return newRigWith(t, config, "qwen") }
+
+// newRigWith starts a hub and two workers that already have installed.
+func newRigWith(t *testing.T, config string, installed ...string) *rig {
 	t.Helper()
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "hive.yaml")
@@ -111,14 +131,16 @@ func newRig(t *testing.T) *rig {
 	r.client, _ = r.admin.ClientKey()
 	to := map[string]string{}
 	workers := repository.NewWorkerRepository()
-	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: keys, Config: cfg,
+	usage := usecase.NewUsageUsecase(file_repository.NewUsageRepository(filepath.Join(dir, "usage.json")), nil, nil)
+	adapters := file_repository.NewAdapterRepository(filepath.Join(dir, "adapters.json"))
+	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: keys, Config: cfg, Adapters: adapters,
 		Workers: workers, Upstream: route{to, repository.NewUpstreamRepository()}})
-	r.hub = httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, dir),
-		handler.NewAdminHandler(hub, usecase.NewManageUsecase(usecase.ManageConfig{Keys: keys, Config: cfg, Workers: workers}))))
+	r.hub = httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, dir),
+		handler.NewAdminHandler(hub, usecase.NewManageUsecase(usecase.ManageConfig{Keys: keys, Config: cfg, Workers: workers, AdapterRepo: adapters}), usage)))
 	t.Cleanup(r.hub.Close)
 
 	for i, name := range []string{"alpha", "beta"} {
-		o := &fakeOllama{name: name, installed: []string{"qwen"}}
+		o := &fakeOllama{name: name, installed: slices.Clone(installed)}
 		os := httptest.NewServer(o)
 		t.Cleanup(os.Close)
 		key, err := r.admin.AddWorker(name)

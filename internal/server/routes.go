@@ -32,6 +32,21 @@ func HubRoutes(h *handler.HubHandler, a *handler.AdminHandler) http.Handler {
 	mux.Handle("DELETE "+api+"/workers/{name}", a.RemoveWorker())
 	mux.Handle("PUT "+api+"/models", a.PutModel())
 	mux.Handle("DELETE "+api+"/models", a.DeleteModel())
+	mux.Handle("GET "+api+"/session", a.Session())
+	mux.Handle("POST "+api+"/login", a.Login())
+	mux.Handle("POST "+api+"/logout", a.Logout())
+	mux.Handle("PUT "+api+"/password", a.SetPassword())
+	mux.Handle("GET "+api+"/keys", a.Keys())
+	mux.Handle("POST "+api+"/keys", a.AddKey())
+	mux.Handle("POST "+api+"/keys/{name}/rotate", a.RotateKey())
+	mux.Handle("DELETE "+api+"/keys/{name}", a.RemoveKey())
+	mux.Handle("PATCH "+api+"/keys/{name}", a.ChangeKey())
+	mux.Handle("GET "+api+"/settings", a.Settings())
+	mux.Handle("PUT "+api+"/settings", a.SaveSettings())
+	mux.Handle("DELETE "+api+"/usage", a.ClearUsage())
+	mux.Handle("GET "+api+"/adapters", a.Adapters())
+	mux.Handle("PUT "+api+"/adapters", a.SaveAdapters())
+	mux.Handle("GET "+api+"/usage", a.Usage())
 	mux.HandleFunc("GET /hive/download/{platform}", h.Download)
 	return middleware.Log(mux)
 }
@@ -42,6 +57,7 @@ func WorkerRoutes(h *handler.WorkerHandler) http.Handler {
 	for path := range entity.Endpoints {
 		mux.HandleFunc("POST "+path, h.Inference)
 	}
+	mux.HandleFunc("POST /hive/show", h.Show)
 	return middleware.Log(mux)
 }
 

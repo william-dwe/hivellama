@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -59,6 +60,11 @@ func (u *HubUsecaseImpl) Overview() (entity.Overview, error) {
 				a.State, a.Detail = u.assignment(m, w)
 			}
 			v.Assignments = append(v.Assignments, a)
+		}
+		// Asked in the background: the page never waits for a worker.
+		known, ask := u.details(m)
+		if v.Details = known; ask != nil {
+			go ask(context.Background())
 		}
 		o.Models = append(o.Models, v)
 	}

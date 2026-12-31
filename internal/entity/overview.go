@@ -3,7 +3,7 @@ package entity
 import "time"
 
 // Version is the hub's, as reported to API consumers.
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 type WorkerState string
 
@@ -63,6 +63,8 @@ type ModelView struct {
 	Workers     []string         `json:"workers"`
 	Available   bool             `json:"available"`
 	Assignments []AssignmentView `json:"assignments"`
+	// Details is left out until a worker that has the model was asked.
+	Details *ModelDetails `json:"details,omitempty"`
 }
 
 type AssignmentView struct {

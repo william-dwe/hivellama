@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/william-dwe/hivellama/internal/entity"
@@ -21,6 +22,7 @@ type OllamaRepository interface {
 	Loaded(ctx context.Context) ([]string, error)
 	Pull(ctx context.Context, model string, progress func(status string, total uint64)) error
 	KeepLoaded(ctx context.Context, model string, t entity.ModelType) error
+	Show(ctx context.Context, model string) (entity.ModelDetails, error)
 	// Delete unloads a model and removes it from disk.
 	Delete(ctx context.Context, model string) error
 }
@@ -159,4 +161,36 @@ func (r *OllamaRepositoryImpl) Delete(ctx context.Context, model string) error {
 		return err
 	}
 	return res.Body.Close()
+}
+
+func (r *OllamaRepositoryImpl) Show(ctx context.Context, model string) (entity.ModelDetails, error) {
+	var d entity.ModelDetails
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	res, err := r.call(ctx, http.MethodPost, "/api/show", map[string]any{"model": model})
+	if err != nil {
+		return d, err
+	}
+	defer res.Body.Close()
+	var out struct {
+		Details struct {
+			Family        string `json:"family"`
+			ParameterSize string `json:"parameter_size"`
+			Quantization  string `json:"quantization_level"`
+		} `json:"details"`
+		Capabilities []string       `json:"capabilities"`
+		ModelInfo    map[string]any `json:"model_info"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return d, err
+	}
+	d.Family, d.ParameterSize, d.Quantization = out.Details.Family, out.Details.ParameterSize, out.Details.Quantization
+	d.Capabilities = out.Capabilities
+	// The key carries the architecture, such as "llama.context_length".
+	for k, v := range out.ModelInfo {
+		if n, ok := v.(float64); ok && strings.HasSuffix(k, ".context_length") {
+			d.ContextLength = int(n)
+		}
+	}
+	return d, nil
 }

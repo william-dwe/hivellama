@@ -31,8 +31,9 @@ The hub remembers what it applied in `hive.yaml.applied`. Back up the data direc
 
 ## API
 
-Base path `/hive/api/v1`, on the hub's existing port. Every call needs
-`Authorization: Bearer <key>`. No cookies, no CORS headers.
+Base path `/hive/api/v1`, on the hub's existing port. A call carries either
+`Authorization: Bearer <key>`, or the dashboard's session cookie together with an `X-Hive: 1`
+header. No CORS headers are sent.
 
 Two kinds of key work here: the **admin** key for everything, and a new **viewer** key that may
 only call `GET /overview`. Get it with `./hive hub viewer-key`. A consumer that only displays
@@ -141,35 +142,78 @@ Fields left out are empty, and unknown fields are refused (`invalid_model`). Wor
 After a `DELETE`, read the new revision from `/overview`. Unassigning a model makes the worker delete it after `--keep-unused`,
 and the page must say so before confirming.
 
+### Signing in
+
+| Call | Does |
+|---|---|
+| `GET /session` | `{"signed_in":bool,"password_set":bool}`, no key needed |
+| `POST /login` `{"password"}` | sets the `hive_session` cookie; takes the password or the admin key |
+| `POST /logout` | ends the session |
+| `PUT /password` `{"password"}` | at least 8 characters; ends every other session |
+
+The password is stored hashed (PBKDF2-SHA256) in `keys.json`. A session lasts `session_hours` (24) and ends
+when the hub restarts. The cookie is `HttpOnly` and `SameSite=Strict`, but not `Secure`: the hub
+speaks plain HTTP inside the tailnet. The `X-Hive` header keeps another page on the same host
+from using the cookie. Forgotten password: sign in with the admin key and set a new one.
+
+### Keys, adapters and usage (admin only)
+
+| Call | Does |
+|---|---|
+| `GET /keys` | `{"keys":[{"name","key","access","enabled","built_in"}]}`, the keys in full |
+| `POST /keys` `{"name","access"}` | a new named key; `access` is `inference` or `viewer` |
+| `PATCH /keys/{name}` `{"enabled"}` or `{"access"}` | turns a key off or on, or changes its permission |
+| `POST /keys/{name}/rotate` | replaces a key's secret |
+| `DELETE /keys/{name}` | removes an added key |
+| `GET /settings`, `PUT /settings` | `{"session_hours","usage_days","count_stream_tokens"}` |
+| `DELETE /usage` | forgets the usage history |
+| `GET /adapters`, `PUT /adapters` | combos and the vision adapter, as one document |
+| `GET /usage?days=7` | `{"totals":[...],"recent":[...]}`, up to `usage_days` |
+
+`inference` keys use the models; `viewer` keys may only read the overview. The built-in
+`default` and `viewer` keys keep their permission and can't be deleted, only turned off or
+replaced. The admin key is not in the list and can't be turned off.
+
+```json
+{ "combos": [ { "name": "smart", "models": ["qwen3:8b", "qwen3:0.6b"], "strategy": "fallback" } ],
+  "vision": { "enabled": true, "models": ["llava:7b"] } }
+```
+
+**Combos** work on chat only. A combo's name is used like a model's and is listed by
+`/v1/models`. `fallback` tries its models in order; `round_robin` takes turns, then falls back.
+
+**Vision adapter:** a chat request with images goes to the first of these models that answers,
+when the model asked for (or every model of the combo) is known not to read images. A model
+whose abilities are not known yet keeps the request. The reply's `X-Hive-Model` header names
+the model that served it.
+
+The last save wins: there is no revision check on adapters.
+
+**Usage** holds counts only, never prompts or replies: daily totals for `usage_days` (30) and the last 50
+requests, in `usage.json`, written every 30 seconds. To count the tokens of a streamed reply the
+hub asks Ollama for them and removes that extra event if the client had not asked for it. Speed
+is output tokens over the time the reply took to arrive, as seen by the hub.
+
+### Model details
+
+`GET /overview` adds `details` (family, parameter size, quantization, context length,
+capabilities) to a model once the hub has asked a worker that has it, through the worker's
+`POST /hive/show`. A worker older than this answers 404, so **update workers** to see details and
+to let the vision adapter know what a model can read.
+
 ## Built-in dashboard
 
-- `GET /dashboard`: one page (no key needed to load it; it holds no data), written in React and
-  TypeScript under `web/`, built with Vite and embedded in the binary. No third-party assets are
-  fetched at run time. `/status` redirects to it.
-- The admin key is typed in once and kept in `sessionStorage`, so closing the tab forgets it.
-- Shows workers, models and each assignment's state, and a notice when `differs_from_file`. Actions: add, rotate and revoke a
-  worker; add, edit and remove a model.
+- `GET /dashboard`: written in React and TypeScript under `web/`, built with Vite and embedded in
+  the binary. It holds no data until signed in, and fetches nothing from elsewhere.
+- Pages: Endpoint & Keys, Hive Workers, Models, Adapters, Usage, Settings.
 - Workers report model names and error text, so the page renders them as text only, never as
   HTML, under `Content-Security-Policy: default-src 'self'`.
 
 ## Security
 
-- The admin key can now change things, not only read them. It can make workers download any
-  model, within each worker's own memory and disk limits.
-- Failed admin logins are rate limited. Every change is logged, without keys.
+- The admin key and the password can change things: make workers download any model, within
+  each worker's own limits, and read every client key.
+- Failed sign-ins and wrong keys are rate limited. Every change is logged, without keys.
 - A server-side consumer keeps its key on its server. One that holds the admin key must do its
   own user login, because whoever can use its page has admin rights on the hub.
-- Traffic stays inside Tailscale, as now.
-
-## Not included
-
-Request counts and speed charts, showing the client key, and deleting a model directly from a
-worker.
-
-## Build split
-
-1. Hub: model store, API, tests.
-2. Dashboard: the embedded page, against the contract above.
-3. Each outside consumer: its own server-side proxy and page, against the same contract.
-
-All three can run in parallel once this contract is agreed.
+- Traffic stays inside Tailscale.

@@ -29,7 +29,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 // writeError answers in OpenAI's error shape.
-func writeError(w http.ResponseWriter, err error) {
+func writeError(w http.ResponseWriter, err error) int {
 	status := http.StatusBadGateway
 	var tooBig *http.MaxBytesError
 	switch {
@@ -51,6 +51,7 @@ func writeError(w http.ResponseWriter, err error) {
 		msg = "upstream request failed" // don't leak internal addresses
 	}
 	writeJSON(w, status, map[string]any{"error": map[string]string{"message": msg, "type": "hive_error"}})
+	return status
 }
 
 func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {

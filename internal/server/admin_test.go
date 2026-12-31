@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/william-dwe/hivellama/internal/entity"
 	"github.com/william-dwe/hivellama/internal/handler"
 	"github.com/william-dwe/hivellama/internal/repository"
+	"github.com/william-dwe/hivellama/internal/repository/file_repository"
 	"github.com/william-dwe/hivellama/internal/usecase"
 )
 
@@ -48,10 +50,13 @@ func newAdminRig(t *testing.T) *adminRig {
 	r.alpha, _ = admin.AddWorker("alpha")
 	workers := repository.NewWorkerRepository()
 	now := func() time.Time { return r.clock }
+	adapters := file_repository.NewAdapterRepository(filepath.Join(r.dir, "adapters.json"))
+	settings := file_repository.NewSettingsRepository(filepath.Join(r.dir, "settings.json"))
+	usage := usecase.NewUsageUsecase(file_repository.NewUsageRepository(filepath.Join(r.dir, "usage.json")), settings, now)
 	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: r.keys, Config: cfg, Workers: workers,
-		Upstream: repository.NewUpstreamRepository(), Now: now})
-	manage := usecase.NewManageUsecase(usecase.ManageConfig{Keys: r.keys, Config: cfg, Workers: workers, Now: now})
-	s := httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, r.dir), handler.NewAdminHandler(hub, manage)))
+		Upstream: repository.NewUpstreamRepository(), Adapters: adapters, Now: now})
+	manage := usecase.NewManageUsecase(usecase.ManageConfig{Keys: r.keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings, Now: now})
+	s := httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, r.dir), handler.NewAdminHandler(hub, manage, usage)))
 	t.Cleanup(s.Close)
 	r.url = s.URL
 	return r
@@ -340,20 +345,25 @@ func TestOverviewStates(t *testing.T) {
 
 // React renders text safely; these are the ways around that.
 func TestDashboardSourceNeverParsesHTML(t *testing.T) {
-	files, err := filepath.Glob("../../web/src/*")
-	if err != nil || len(files) == 0 {
-		t.Fatal("no dashboard source", err)
-	}
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
+	found := 0
+	err := filepath.WalkDir("../../web/src", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
 		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		found++
 		for _, bad := range []string{"dangerouslySetInnerHTML", "innerHTML", "insertAdjacentHTML", "document.write", "eval("} {
 			if strings.Contains(string(b), bad) {
-				t.Errorf("%s uses %s", f, bad)
+				t.Errorf("%s uses %s", path, bad)
 			}
 		}
+		return nil
+	})
+	if err != nil || found == 0 {
+		t.Fatal("no dashboard source", err)
 	}
 }
 
