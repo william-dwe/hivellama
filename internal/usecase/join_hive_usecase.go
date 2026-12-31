@@ -22,10 +22,10 @@ const (
 // admin decide.
 type JoinHiveUsecase interface {
 	// Request returns the code to approve and the token that collects the key.
-	Request(name, source string) (entity.JoinHive, string, error)
+	Request(name, source string) (entity.PendingWorker, string, error)
 	// Collect returns no key while the request waits.
 	Collect(token, source string) (name, key string, err error)
-	Get(code string) (entity.JoinHive, error)
+	Get(code string) (entity.PendingWorker, error)
 	Approve(code, source string) error
 	Reject(code, source string) error
 }
@@ -42,8 +42,8 @@ type JoinHiveUsecaseImpl struct {
 	now     func() time.Time
 
 	mu      sync.Mutex
-	waiting map[string]*entity.JoinHive // by the token each device holds
-	asked   map[string]failures         // requests, by address
+	waiting map[string]*entity.PendingWorker // by the token each device holds
+	asked   map[string]failures              // requests, by address
 }
 
 func NewJoinHiveUsecase(k repository.KeyRepository, w WorkerKeys, now func() time.Time) *JoinHiveUsecaseImpl {
@@ -51,13 +51,13 @@ func NewJoinHiveUsecase(k repository.KeyRepository, w WorkerKeys, now func() tim
 		now = time.Now
 	}
 	return &JoinHiveUsecaseImpl{keys: k, workers: w, now: now,
-		waiting: map[string]*entity.JoinHive{}, asked: map[string]failures{}}
+		waiting: map[string]*entity.PendingWorker{}, asked: map[string]failures{}}
 }
 
 // Request returns the code to approve and the token that collects the key.
-func (u *JoinHiveUsecaseImpl) Request(name, source string) (entity.JoinHive, string, error) {
+func (u *JoinHiveUsecaseImpl) Request(name, source string) (entity.PendingWorker, string, error) {
 	if !entity.ValidWorkerName(name) {
-		return entity.JoinHive{}, "", errorlist.ErrInvalidName
+		return entity.PendingWorker{}, "", errorlist.ErrInvalidName
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -66,7 +66,7 @@ func (u *JoinHiveUsecaseImpl) Request(name, source string) (entity.JoinHive, str
 		f = failures{since: u.now()}
 	}
 	if f.count >= maxJoinsAsked {
-		return entity.JoinHive{}, "", errorlist.ErrTooManyAttempts
+		return entity.PendingWorker{}, "", errorlist.ErrTooManyAttempts
 	}
 	f.count++
 	u.asked[source] = f
@@ -77,10 +77,10 @@ func (u *JoinHiveUsecaseImpl) Request(name, source string) (entity.JoinHive, str
 		}
 	}
 	if len(u.waiting) >= maxJoins {
-		return entity.JoinHive{}, "", errorlist.ErrTooManyAttempts
+		return entity.PendingWorker{}, "", errorlist.ErrTooManyAttempts
 	}
 	text := rand.Text()
-	j := entity.JoinHive{Code: text[:joinCodeLength/2] + "-" + text[joinCodeLength/2:joinCodeLength],
+	j := entity.PendingWorker{Code: text[:joinCodeLength/2] + "-" + text[joinCodeLength/2:joinCodeLength],
 		Name: name, Address: source, Expires: u.now().Add(entity.JoinLifetime).UTC()}
 	token := repository.NewKey()
 	u.waiting[token] = &j
@@ -89,7 +89,7 @@ func (u *JoinHiveUsecaseImpl) Request(name, source string) (entity.JoinHive, str
 }
 
 // find is called with u.mu held.
-func (u *JoinHiveUsecaseImpl) find(code string) (string, *entity.JoinHive, error) {
+func (u *JoinHiveUsecaseImpl) find(code string) (string, *entity.PendingWorker, error) {
 	for token, p := range u.waiting {
 		if p.Code == code && u.now().Before(p.Expires) {
 			return token, p, nil
@@ -107,12 +107,12 @@ func (u *JoinHiveUsecaseImpl) exists(name string) (bool, error) {
 	return ok, nil
 }
 
-func (u *JoinHiveUsecaseImpl) Get(code string) (entity.JoinHive, error) {
+func (u *JoinHiveUsecaseImpl) Get(code string) (entity.PendingWorker, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	_, p, err := u.find(code)
 	if err != nil {
-		return entity.JoinHive{}, err
+		return entity.PendingWorker{}, err
 	}
 	j := *p
 	j.Replaces, err = u.exists(j.Name)

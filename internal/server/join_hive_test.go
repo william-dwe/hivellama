@@ -64,7 +64,7 @@ func TestJoinHive(t *testing.T) {
 		t.Errorf("before approval: %d %q", status, key)
 	}
 
-	var j entity.JoinHive
+	var j entity.PendingWorker
 	json.Unmarshal([]byte(r.want(200, "", "GET", "/joins/"+code, r.admin, "", "")), &j)
 	if j.Name != "beta" || j.Replaces || j.Approved || j.Address == "" {
 		t.Errorf("request: %+v", j)
