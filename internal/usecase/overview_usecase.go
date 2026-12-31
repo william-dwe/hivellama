@@ -37,6 +37,9 @@ func (u *HubUsecaseImpl) Overview() (entity.Overview, error) {
 	for _, w := range u.Workers.List() {
 		seen[w.Name] = w
 	}
+	u.mu.Lock()
+	running := maps.Clone(u.inFlight)
+	u.mu.Unlock()
 	// Keys say which workers exist: a revoked one is gone at once.
 	for _, name := range slices.Sorted(maps.Keys(keys.Workers)) {
 		w, ok := seen[name]
@@ -53,6 +56,7 @@ func (u *HubUsecaseImpl) Overview() (entity.Overview, error) {
 			RAMBytes: w.RAMBytes, FreeDiskBytes: w.FreeDiskBytes, FreeDiskUnknown: w.FreeDiskUnknown, Limits: w.Limits,
 			MemoryUse: use,
 			Installed: append([]entity.InstalledModel{}, w.Installed...), Loaded: append([]string{}, w.Loaded...),
+			InFlight: running[name],
 		}})
 	}
 	for _, m := range models {

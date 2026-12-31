@@ -59,6 +59,8 @@ type WorkerDetails struct {
 	FreeDiskUnknown bool `json:"free_disk_unknown,omitempty"`
 
 	MemoryUse *MemoryUse `json:"memory_use,omitempty"`
+	// InFlight is how many requests this hub has with the worker right now.
+	InFlight int `json:"in_flight"`
 }
 
 type ModelView struct {
