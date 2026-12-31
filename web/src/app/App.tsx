@@ -4,7 +4,7 @@ import { ApiError, call, type Model, type ModelSpec, type ModelType, type NewKey
 import { ask, ConfirmHost } from '../shared/ui/confirm'
 import { Dialog } from '../shared/ui/Dialog'
 import { Approve } from '../features/workers/Approve'
-import { Endpoint } from '../features/keys/Endpoint'
+import { Endpoint, Secret } from '../features/keys/Endpoint'
 import { deletes, TYPES } from '../features/models/types'
 import { Icon, type IconName } from '../shared/ui/icons'
 import { Login } from '../features/auth/Login'
@@ -300,8 +300,8 @@ export function App() {
             <dl className="facts">
               <dt>Hub URL</dt><dd><code>{location.origin}</code></dd>
               <dt>Worker name</dt><dd><code>{newKey.name}</code></dd>
-              <dt>Key</dt><dd><code>{newKey.key}</code></dd>
             </dl>
+            <div className="field">Key<Secret value={newKey.key} visible copyLabel="Copy key" /></div>
             <p className="muted">Or skip the questions: run this in step 2 instead, then paste the key.</p>
             <code className="key">./hive worker up --hub {location.origin} --name {newKey.name}</code>
             <div className="buttons">

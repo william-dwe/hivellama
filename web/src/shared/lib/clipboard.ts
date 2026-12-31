@@ -6,7 +6,9 @@ export async function copy(text: string): Promise<boolean> {
   } catch {
     const box = document.createElement('textarea')
     box.value = text
-    document.body.append(box)
+    // An open dialog makes the rest of the page inert, where nothing can be selected.
+    const parent = document.querySelector('dialog[open]') ?? document.body
+    parent.append(box)
     box.select()
     const done = document.execCommand('copy')
     box.remove()
