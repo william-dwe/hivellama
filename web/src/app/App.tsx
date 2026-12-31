@@ -4,7 +4,7 @@ import { ApiError, call, type Model, type ModelSpec, type ModelType, type NewKey
 import { ask, ConfirmHost } from '../shared/ui/confirm'
 import { Dialog } from '../shared/ui/Dialog'
 import { Approve } from '../features/workers/Approve'
-import { Endpoint } from '../features/keys/Endpoint'
+import { Endpoint, Secret } from '../features/keys/Endpoint'
 import { deletes, TYPES } from '../features/models/types'
 import { Icon, type IconName } from '../shared/ui/icons'
 import { Login } from '../features/auth/Login'
@@ -291,9 +291,18 @@ export function App() {
         <Dialog label={`Key for ${newKey.name}`}>
           <div className="stack">
             <h3>Key for {newKey.name}</h3>
-            <p>It is shown only this once.</p>
-            <code className="key">{newKey.key}</code>
-            <p className="muted">On that device, in a clone of the repository, run this and paste the key when asked:</p>
+            <p>The key is shown only this once.</p>
+            <p className="muted">1. First time on that device, clone the repository there:</p>
+            <code className="key">git clone https://github.com/william-dwe/hivellama && cd hivellama</code>
+            <p className="muted">2. Inside the clone, run this and choose Worker:</p>
+            <code className="key">./hive</code>
+            <p className="muted">It asks for these and how much to share. The key comes last and stays hidden as you paste it.</p>
+            <dl className="facts">
+              <dt>Hub URL</dt><dd><code>{location.origin}</code></dd>
+              <dt>Worker name</dt><dd><code>{newKey.name}</code></dd>
+            </dl>
+            <div className="field">Key<Secret value={newKey.key} visible copyLabel="Copy key" /></div>
+            <p className="muted">Or skip the questions: run this in step 2 instead, then paste the key.</p>
             <code className="key">./hive worker up --hub {location.origin} --name {newKey.name}</code>
             <div className="buttons">
               <button type="button" className="btn primary" onClick={() => setNewKey(null)}>I have copied it</button>

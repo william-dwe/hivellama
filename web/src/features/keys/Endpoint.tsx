@@ -108,7 +108,7 @@ export function Endpoint({ run }: { run: (action: () => Promise<void>) => Promis
   )
 }
 
-function Secret({ value, visible = false }: { value: string; visible?: boolean }) {
+export function Secret({ value, visible = false, copyLabel = 'Copy' }: { value: string; visible?: boolean; copyLabel?: string }) {
   const [shown, setShown] = useState(visible)
   const [note, setNote] = useState('')
   return (
@@ -118,7 +118,7 @@ function Secret({ value, visible = false }: { value: string; visible?: boolean }
         <button type="button" className="btn ghost icon" aria-label={shown ? 'Hide' : 'Show'} title={shown ? 'Hide' : 'Show'}
           onClick={() => setShown(!shown)}><Icon name="eye" /></button>
       )}
-      <button type="button" className="btn ghost icon" aria-label="Copy" title="Copy"
+      <button type="button" className="btn ghost icon" aria-label={copyLabel} title={copyLabel}
         onClick={async () => {
           const done = await copy(value)
           if (!done) setShown(true)

@@ -30,7 +30,9 @@ export function Workers({ workers, onAdd, onRotate, onRevoke }: Props) {
         </form>
       </div>
       <p className="muted">
-        Or run <code>./hive worker up</code> on the device first and <a href="#/approve">approve its code</a>.
+        Or start on the device. The first time, run <code>git clone https://github.com/william-dwe/hivellama && cd hivellama</code>.
+        Then, inside the clone, run <code>./hive</code>, choose Worker and enter the hub URL <code>{location.origin}</code>.
+        At the key prompt, press Enter and <a href="#/approve">approve its code</a>.
       </p>
       <div className="table-wrap">
         <table>
