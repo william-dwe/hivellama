@@ -84,7 +84,8 @@ Everything a page needs, in one call. Poll every 5 seconds.
     "limits": { "max_memory_bytes": 36000000000, "max_disk_bytes": 50000000000, "max_parallel": 2 },
     "installed": [{ "name": "qwen3:0.6b", "size": 522000000 }],
     "loaded": ["qwen3:0.6b"],
-    "in_flight": 1
+    "in_flight": 1,
+    "downloading": false
   }],
   "models": [{
     "name": "qwen3:0.6b",
@@ -104,6 +105,8 @@ Everything a page needs, in one call. Poll every 5 seconds.
   so after a restart every worker is `never_seen` until it checks in again.
 - `free_disk_bytes` is the free space on the disk that holds the models, which are not part of
   it. `free_disk_unknown: true` appears when the worker could not read it; the 0 then means nothing.
+- `downloading` is true while the worker downloads a model. The part already fetched is then
+  missing from `free_disk_bytes` but not yet in `installed`, and its size is not known.
 - `memory_use` is the share of the device's memory in use, by everything on it but without file
   cache, averaged over the last `seconds`: at most 300, less just after the worker started. It is
   left out until a worker reports it, which older ones never do. For a worker that isn't

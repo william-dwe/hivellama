@@ -58,6 +58,9 @@ type WorkerDetails struct {
 
 	FreeDiskUnknown bool `json:"free_disk_unknown,omitempty"`
 
+	// Downloading: free disk already lacks a partial model that Installed does not show.
+	Downloading bool `json:"downloading"`
+
 	MemoryUse *MemoryUse `json:"memory_use,omitempty"`
 	// InFlight is how many requests this hub has with the worker right now.
 	InFlight int `json:"in_flight"`

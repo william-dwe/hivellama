@@ -156,3 +156,21 @@ func TestAnOlderHubReadsANewerWorker(t *testing.T) {
 		t.Errorf("got %+v", old)
 	}
 }
+
+// A running download takes disk space before its model counts as installed.
+func TestOverviewSaysWhenAWorkerIsDownloading(t *testing.T) {
+	r := newAdminRig(t)
+	for _, c := range []struct {
+		pulling string
+		want    bool
+	}{
+		{`{}`, false},
+		{`{"big:1b":"pulling abc 40%"}`, true}, // counts though no longer assigned
+		{`{"big:1b":"failed: no such model"}`, false},
+	} {
+		r.checkin(device + `,"pulling":` + c.pulling + `}`)
+		if body := r.want(200, "", "GET", "/overview", r.admin, "", ""); strings.Contains(body, `"downloading":true`) != c.want {
+			t.Errorf("%s: %s", c.pulling, body)
+		}
+	}
+}

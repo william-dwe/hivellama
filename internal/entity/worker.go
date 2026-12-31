@@ -3,6 +3,7 @@ package entity
 import (
 	"net/netip"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -57,6 +58,9 @@ type Limits struct {
 // FitsMemory allows a fifth on top of the model's file size for running it.
 func FitsMemory(size, limit uint64) bool { return limit == 0 || size+size/5 <= limit }
 
+// PullFailed starts the text in Report.Pulling of a download that failed.
+const PullFailed = "failed: "
+
 type Assignment struct {
 	Name       string    `json:"name"`
 	Type       ModelType `json:"type"`
@@ -100,6 +104,17 @@ func (w Worker) UsedDisk() (n uint64) {
 		n += m.Size
 	}
 	return n
+}
+
+// Downloading is true while a download runs. What it has fetched is gone from the
+// free disk, but not yet in UsedDisk. Failed ones stay in Pulling with their reason.
+func (w Worker) Downloading() bool {
+	for _, progress := range w.Pulling {
+		if !strings.HasPrefix(progress, PullFailed) {
+			return true
+		}
+	}
+	return false
 }
 
 func (w Worker) HasLoaded(model string) bool {

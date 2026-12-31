@@ -58,17 +58,25 @@ function shortfallNote(left: number, free: number, online: boolean) {
   return `${room} of the remaining ${gb(left)} ${online ? 'fits on this device now' : 'fit when last reported'}`
 }
 
+// A partial download has already lowered the free space, but how much of it is
+// on disk is not reported. So the shortfall cannot be told until it is done.
+function downloadingNote(online: boolean) {
+  return `Cannot tell how much more fits${online ? ' while a model is downloading' : ': a model was downloading when last reported'}`
+}
+
 export function Disk({ w }: { w: Worker }) {
   const limit = w.limits?.max_disk_bytes
   const used = w.installed?.reduce((sum, m) => sum + m.size, 0)
   const free = w.free_disk_unknown ? undefined : w.free_disk_bytes
   const left = limit && used !== undefined ? Math.max(0, limit - used) : 0
-  const missing = shortfall(left, free)
+  const short = shortfall(left, free)
+  const missing = w.downloading ? 0 : short
+  const online = w.state === 'online'
   const amount = used === undefined ? 'Not reported' : limit ? `${gb(used)} of ${gb(limit)}` : limit === 0 ? `${gb(used)}, no limit` : gb(used)
   return (
     <Share amount={amount} what="models downloaded"
       bar={limit && used !== undefined ? { value: used, max: limit, full: used > limit * 0.9, unavailable: missing, label: 'Models downloaded, as a share of the disk limit' } : undefined}
       device={free === undefined ? 'free space not reported' : `${gb(free)} free on device`}
-      note={missing && free !== undefined ? shortfallNote(left, free, w.state === 'online') : undefined} />
+      note={!short || free === undefined ? undefined : w.downloading ? downloadingNote(online) : shortfallNote(left, free, online)} />
   )
 }
