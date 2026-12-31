@@ -30,8 +30,8 @@ export function Models({ models, totals, focus, onAdd, onEdit, onRemove }: Props
                 <h2 className="with-icon"><Icon name={icon} />{title} <span className="count">{group.length}</span></h2>
                 <p className="muted">{about}</p>
               </div>
-              <button type="button" className="btn primary" onClick={() => onAdd(type)}>
-                <Icon name="plus" />Add {title.toLowerCase()} model
+              <button type="button" className="btn primary" aria-label={`Add model: ${title}`} onClick={() => onAdd(type)}>
+                <Icon name="plus" />Add model
               </button>
             </div>
             {group.length ? (
