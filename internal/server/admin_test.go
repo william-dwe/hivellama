@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -344,20 +345,25 @@ func TestOverviewStates(t *testing.T) {
 
 // React renders text safely; these are the ways around that.
 func TestDashboardSourceNeverParsesHTML(t *testing.T) {
-	files, err := filepath.Glob("../../web/src/*")
-	if err != nil || len(files) == 0 {
-		t.Fatal("no dashboard source", err)
-	}
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
+	found := 0
+	err := filepath.WalkDir("../../web/src", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
 		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		found++
 		for _, bad := range []string{"dangerouslySetInnerHTML", "innerHTML", "insertAdjacentHTML", "document.write", "eval("} {
 			if strings.Contains(string(b), bad) {
-				t.Errorf("%s uses %s", f, bad)
+				t.Errorf("%s uses %s", path, bad)
 			}
 		}
+		return nil
+	})
+	if err != nil || found == 0 {
+		t.Fatal("no dashboard source", err)
 	}
 }
 

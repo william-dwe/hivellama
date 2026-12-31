@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { call } from './api'
-import { Icon } from './icons'
+import { call } from '../../shared/api/api'
+import { Icon } from '../../shared/ui/icons'
 
 type Props = { passwordSet: boolean; themeButton: ReactNode; onSignedIn: () => void }
 

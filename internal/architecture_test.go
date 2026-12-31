@@ -3,7 +3,11 @@ package internal_test
 import (
 	"go/parser"
 	"go/token"
+	"io/fs"
+	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -36,5 +40,43 @@ func TestLayersImportOnlyWhatTheyMay(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The dashboard points one way: app uses features, features use shared. A feature
+// does not use another.
+func TestDashboardImportsOneWay(t *testing.T) {
+	relative := regexp.MustCompile(`(?m)^(?:import|export)\s[^\n]*?['"](\.[^'"]*)['"]`)
+	// area is "shared", "app" or "features/<name>".
+	area := func(p string) string {
+		parts := strings.Split(p, "/")
+		if parts[0] == "features" && len(parts) > 2 {
+			return parts[0] + "/" + parts[1]
+		}
+		return parts[0]
+	}
+	src := os.DirFS("../web/src")
+	err := fs.WalkDir(src, ".", func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		from := area(file)
+		if from != "main.tsx" && from != "app" && from != "shared" && !strings.HasPrefix(from, "features/") {
+			t.Errorf("%s belongs in app, features/<name> or shared", file)
+		}
+		b, err := fs.ReadFile(src, file)
+		if err != nil {
+			return err
+		}
+		for _, m := range relative.FindAllStringSubmatch(string(b), -1) {
+			to := area(path.Join(path.Dir(file), m[1]))
+			if from != "main.tsx" && from != "app" && to != from && to != "shared" {
+				t.Errorf("%s must not import %s", file, m[1])
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

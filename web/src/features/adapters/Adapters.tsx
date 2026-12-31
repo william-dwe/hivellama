@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { call, type Adapters as Config, type Combo, type Model } from './api'
-import { ask } from './confirm'
-import { Dialog } from './Dialog'
-import { Icon } from './icons'
+import { call, type Adapters as Config, type Combo, type Model } from '../../shared/api/api'
+import { ask } from '../../shared/ui/confirm'
+import { Dialog } from '../../shared/ui/Dialog'
+import { Icon } from '../../shared/ui/icons'
 
 type Props = { models: Model[]; error: string; run: (action: () => Promise<void>) => Promise<boolean> }
 

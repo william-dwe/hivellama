@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import type { Usage as Data, UsageTotal } from './api'
-import { count, speed } from './format'
+import type { Usage as Data, UsageTotal } from '../../shared/api/api'
+import { count, speed } from '../../shared/lib/format'
 
 type Props = { usage: Data; days: number; onDays: (days: number) => void }
 

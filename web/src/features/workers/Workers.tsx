@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import type { Worker } from './api'
-import { Icon } from './icons'
-import { Badge, gb } from './format'
+import type { Worker } from '../../shared/api/api'
+import { Icon } from '../../shared/ui/icons'
+import { Badge } from '../../shared/ui/Badge'
+import { gb } from '../../shared/lib/format'
 
 type Props = {
   workers: Worker[]

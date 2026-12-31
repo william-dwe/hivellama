@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { call, type Access, type Key, type NewKey } from './api'
-import { ask } from './confirm'
-import { copy } from './format'
-import { Icon } from './icons'
+import { call, type Access, type Key, type NewKey } from '../../shared/api/api'
+import { ask } from '../../shared/ui/confirm'
+import { copy } from '../../shared/lib/clipboard'
+import { Icon } from '../../shared/ui/icons'
 
 const ACCESS: Record<Access, string> = { inference: 'Use models', viewer: 'Read overview' }
 

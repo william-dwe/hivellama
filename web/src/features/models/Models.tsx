@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
-import type { Model, ModelType, UsageTotal } from './api'
-import { Badge, speed } from './format'
-import { Icon } from './icons'
+import type { Model, ModelType, UsageTotal } from '../../shared/api/api'
+import { Badge } from '../../shared/ui/Badge'
+import { speed } from '../../shared/lib/format'
+import { Icon } from '../../shared/ui/icons'
 import { TYPES } from './types'
 
 type Props = {

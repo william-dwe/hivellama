@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { call, type Settings as Values } from './api'
-import { ask } from './confirm'
-import { Icon } from './icons'
-import { savedTheme, setTheme, type Theme } from './theme'
+import { call, type Settings as Values } from '../../shared/api/api'
+import { ask } from '../../shared/ui/confirm'
+import { Icon } from '../../shared/ui/icons'
+import { savedTheme, setTheme, type Theme } from '../../shared/lib/theme'
 
 type Props = {
   version: string

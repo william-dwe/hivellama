@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import type { Model, ModelSpec, ModelType } from './api'
+import type { Model, ModelSpec, ModelType } from '../../shared/api/api'
 
 type Props = {
   model: Model | null // null adds a new one
