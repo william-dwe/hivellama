@@ -252,6 +252,26 @@ select:disabled { opacity: .55; }
   .model-workers :is(th, td) { padding-inline: .3rem; }
 }
 
+/* How a model's requests are spread */
+.routing h2 { font-size: 1rem; font-weight: 600; }
+.routing fieldset { min-width: 0; }
+.modes { display: grid; gap: .5rem; }
+.mode { display: flex; gap: .75rem; padding: .75rem 1rem; border-radius: 14px; background: var(--inset);
+  border: 1px solid var(--border); cursor: pointer; }
+.mode:hover { background: var(--hover); }
+.mode:has(:checked) { border-color: var(--accent); }
+.mode input[type=radio] { flex: none; width: 16px; height: 16px; margin: .15rem 0 0; padding: 0; accent-color: var(--accent); }
+.mode strong { display: block; }
+.mode-group:disabled .mode { cursor: default; opacity: .6; }
+.order { margin: 0; padding: 0; list-style: none; max-width: 42rem; }
+.order li { display: flex; align-items: center; gap: .5rem; padding: .35rem 0; border-bottom: 1px solid var(--border-subtle); }
+.order li:last-child { border-bottom: 0; }
+.order .place { flex: none; min-width: 1.4rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.order .who { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: .15rem .6rem; min-width: 0; }
+.order strong { min-width: 0; overflow-wrap: anywhere; }
+.order .btn { width: 40px; height: 40px; touch-action: manipulation; }
+.routing .buttons { flex-wrap: wrap; align-items: center; justify-content: flex-start; }
+
 /* Memory and disk of a worker: the same lines in the same order. */
 /* Long names wrap, so that the whole table fits beside the sidebar. */
 .workers td { white-space: normal; overflow-wrap: anywhere; }

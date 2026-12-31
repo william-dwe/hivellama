@@ -46,30 +46,37 @@ func (r *RoutingRepositoryImpl) Load() (map[string]entity.Routing, error) {
 }
 
 func (r *RoutingRepositoryImpl) load() (map[string]entity.Routing, error) {
-	out := map[string]entity.Routing{}
 	b, err := os.ReadFile(r.path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return out, nil
-	}
-	damaged := func(why any) (map[string]entity.Routing, error) {
-		return nil, fmt.Errorf("%w: %v", errorlist.ErrRoutingDamaged, why)
+		return map[string]entity.Routing{}, nil
 	}
 	if err != nil {
-		return damaged(err)
+		return nil, fmt.Errorf("%w: %v", errorlist.ErrRoutingDamaged, err)
 	}
+	models, err := parseRouting(b)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errorlist.ErrRoutingDamaged, err)
+	}
+	return models, nil
+}
+
+// parseRouting takes any model name: hive.yaml may list ones that the dashboard
+// would refuse, and those can have a setting too.
+func parseRouting(b []byte) (map[string]entity.Routing, error) {
 	var f routingFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		return damaged(err)
+		return nil, err
 	}
 	if f.Models == nil {
-		return damaged("it has no models")
+		return nil, errors.New("it has no models")
 	}
+	out := map[string]entity.Routing{}
 	// Sorted, so that the same damage is always reported the same way.
 	for _, name := range slices.Sorted(maps.Keys(f.Models)) {
 		s := f.Models[name]
 		key := entity.CanonicalName(name)
-		if _, twice := out[key]; twice || !entity.ValidModelName(name) || !s.Valid() {
-			return damaged(fmt.Sprintf("the setting of %q", name))
+		if _, twice := out[key]; twice || !s.Valid() {
+			return nil, fmt.Errorf("the setting of %q", name)
 		}
 		out[key] = s
 	}
@@ -88,6 +95,10 @@ func (r *RoutingRepositoryImpl) Update(change func(map[string]entity.Routing) er
 	}
 	b, err := json.MarshalIndent(routingFile{models}, "", "  ")
 	if err != nil {
+		return err
+	}
+	// Never write what could not be read back.
+	if _, err := parseRouting(b); err != nil {
 		return err
 	}
 	return repository.WriteSecret(r.path, b)

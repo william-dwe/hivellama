@@ -27,7 +27,7 @@ const PAGES = {
   workers: { title: 'Hive Workers', about: 'Devices that run models for this hub', icon: 'bee' },
   approve: { title: 'Approve a worker', about: 'Let a waiting device join', icon: 'key' },
   models: { title: 'Models', about: 'What to serve, and on which workers', icon: 'models' },
-  model: { title: 'Model', about: 'Its details and the workers that have it', icon: 'models' },
+  model: { title: 'Model', about: 'Its details, workers and routing', icon: 'models' },
   adapters: { title: 'Adapters', about: 'Combos and the vision adapter', icon: 'adapters' },
   usage: { title: 'Usage', about: 'Requests, tokens and speed', icon: 'usage' },
   settings: { title: 'Settings', about: 'Appearance, sign-in and usage history', icon: 'gear' },
@@ -294,13 +294,14 @@ export function App() {
                     their <code>--keep-unused</code> time.
                   </p>
                 )}
-                <Models models={data.models} focus={sub} onRemove={removeModel}
+                <Models models={data.models} workers={data.workers} focus={sub} onRemove={removeModel}
                   onAdd={type => setEditing({ model: null, type, revision: data.revision })}
                   onEdit={model => setEditing({ model, type: model.type, revision: data.revision })} />
               </>
             )}
             {page === 'model' && (model
-              ? <ModelPage model={model} workers={data.workers} totals={usage.totals} />
+              ? <ModelPage key={model.name} model={model} workers={data.workers} totals={usage.totals}
+                  routingDamaged={data.routing_damaged} change={change} />
               : <ModelNotFound name={sub} />)}
             {page === 'adapters' && <Adapters models={data.models} error={error} run={run} />}
             {page === 'usage' && <Usage usage={usage} days={days} onDays={setDays} />}

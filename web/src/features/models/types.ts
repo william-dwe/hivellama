@@ -1,4 +1,4 @@
-import type { ModelType } from '../../shared/api/api'
+import type { ModelType, Worker } from '../../shared/api/api'
 import type { IconName } from '../../shared/ui/icons'
 
 export const TYPES: { type: ModelType; title: string; icon: IconName; about: string }[] = [
@@ -15,6 +15,9 @@ export const deletes = (workers: string[]) =>
 export const canonical = (name: string) => (name.slice(name.lastIndexOf('/') + 1).includes(':') ? name : `${name}:latest`)
 
 export const sameModel = (a: string, b: string) => canonical(a) === canonical(b)
+
+// The copy a worker has on disk, or had when last seen.
+export const copyOn = (w: Worker | undefined, model: string) => w?.installed?.find(i => sameModel(i.name, model))
 
 // A name may hold ":" and "/", so it is encoded in the address.
 export const modelAddress = (name: string) => `#/model/${encodeURIComponent(name)}`

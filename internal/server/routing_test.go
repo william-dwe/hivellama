@@ -9,8 +9,10 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -473,6 +475,41 @@ func TestRoutingBrokenWholeReplyMovesOn(t *testing.T) {
 	r.served(r.ask("/v1/embeddings", `{"model":"embed"}`), "beta", "alpha beta")
 }
 
+// Reaching the token limit is how a request can normally end, with or without
+// text: another worker would only do the same again.
+func TestRoutingTokenLimitIsACompletedReply(t *testing.T) {
+	const lengthChunk = `data: {"choices":[{"delta":{"content":""},"finish_reason":"length"}]}` + "\n\n"
+	r := newRoutingRig(t, 0)
+	r.save("qwen", "fallback", "alpha", "beta")
+	for _, chunks := range [][]string{
+		{reasoningChunk, lengthChunk, usageChunk, doneChunk},
+		{roleChunk, lengthChunk, doneChunk},
+	} {
+		r.script("alpha", sse(false, chunks...))
+		a := r.ask(chatURL, `{"model":"qwen","stream":true,"stream_options":{"include_usage":true}}`)
+		r.served(a, "alpha", "alpha")
+		if a.body != strings.Join(chunks, "") {
+			t.Errorf("stream: body %q", a.body)
+		}
+	}
+	whole := `{"choices":[{"message":{"role":"assistant","content":"","reasoning":"hmm"},"finish_reason":"length"}]}`
+	r.script("alpha", jsonReply(whole))
+	a := r.plain("qwen")
+	r.served(a, "alpha", "alpha")
+	if a.body != whole {
+		t.Errorf("whole: body %q", a.body)
+	}
+	// Any other empty end still moves on, and so does one with no finish at all.
+	for _, reason := range []string{`"stop"`, `"content_filter"`, `null`} {
+		r.script("alpha", sse(false, reasoningChunk, `data: {"choices":[{"delta":{},"finish_reason":`+reason+`}]}`+"\n\n", doneChunk))
+		r.served(r.stream("qwen"), "beta", "alpha beta")
+		r.script("alpha", jsonReply(`{"choices":[{"message":{"content":""},"finish_reason":`+reason+`}]}`))
+		r.served(r.plain("qwen"), "beta", "alpha beta")
+	}
+	r.script("alpha", sse(false, reasoningChunk))
+	r.served(r.stream("qwen"), "beta", "alpha beta")
+}
+
 func TestRoutingStopsWhenTheClientLeaves(t *testing.T) {
 	for _, c := range []struct{ kind, body, first string }{
 		{"text/event-stream", `{"model":"qwen","stream":true}`, roleChunk},
@@ -493,6 +530,60 @@ func TestRoutingStopsWhenTheClientLeaves(t *testing.T) {
 		if got := r.called(); got != "alpha" {
 			t.Errorf("%s: asked %q", c.kind, got)
 		}
+	}
+}
+
+// stalled sends first and then nothing, without ending the reply.
+func stalled(code int, contentType, first string) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", contentType)
+		w.WriteHeader(code)
+		io.WriteString(w, first)
+		http.NewResponseController(w).Flush()
+		<-req.Context().Done()
+	}
+}
+
+// A worker that has failed is left at once, even if it keeps the connection open.
+func TestRoutingLeavesAFailedWorkerThatStaysConnected(t *testing.T) {
+	r := newRoutingRig(t, time.Minute)
+	r.save("qwen", "fallback", "alpha", "beta")
+	const errorChunk = `data: {"error":{"message":"out of memory"}}` + "\n\n"
+	for name, h := range map[string]http.HandlerFunc{
+		"error status": stalled(500, "application/json", "{"),
+		"done":         stalled(200, "text/event-stream", roleChunk+stopChunk+doneChunk),
+		"error event":  stalled(200, "text/event-stream", roleChunk+errorChunk),
+	} {
+		r.script("alpha", h)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		select {
+		case res := <-r.opened(ctx, `{"model":"qwen","stream":true}`):
+			b, err := io.ReadAll(res.Body)
+			res.Body.Close()
+			if got := r.called(); string(b) != wholeReply || err != nil || got != "alpha beta" {
+				t.Errorf("%s: %q %v, asked %q", name, b, err, got)
+			}
+		case <-ctx.Done():
+			t.Errorf("%s: still waiting, asked %q", name, r.called())
+		}
+		cancel()
+	}
+	// The last worker's error is passed on only if it arrives whole.
+	r = newRoutingRig(t, 100*time.Millisecond)
+	r.save("qwen", "fallback", "alpha", "beta", "gamma")
+	for _, name := range r.names {
+		r.script(name, stalled(500, "application/json", "{"))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	select {
+	case res := <-r.opened(ctx, `{"model":"qwen"}`):
+		res.Body.Close()
+		if res.StatusCode != 502 {
+			t.Errorf("all stalled: %d", res.StatusCode)
+		}
+	case <-ctx.Done():
+		t.Errorf("all stalled: still waiting, asked %q", r.called())
 	}
 }
 
@@ -746,6 +837,90 @@ func TestRoutingSurvivesRestartAndHiveYAML(t *testing.T) {
 	rewrite(t, filepath.Join(r.dir, "hive.yaml"), routingModels+"  new: { type: chat, workers: [alpha] }\n")
 	check("after hive.yaml changed")
 	r.served(r.plain("qwen"), "beta", "beta")
+}
+
+// hive.yaml may hold names that the dashboard would refuse. Whatever can be
+// listed can have a setting, and no save makes the file unreadable.
+func TestRoutingOfAnyListedName(t *testing.T) {
+	for _, name := range []string{"_foo", "my model", `a"b<c>é`, "", strings.Repeat("a", 195)} {
+		r := newRoutingRig(t, 0)
+		listed, _ := json.Marshal(name)
+		rewrite(t, filepath.Join(r.dir, "hive.yaml"), routingModels+"  "+string(listed)+": { type: chat, workers: [alpha] }\n")
+		r.save("qwen", "fallback", "gamma")
+		r.save(name, "round_robin", "alpha")
+		if r.overview().RoutingDamaged {
+			t.Fatalf("%q: the hub cannot read its own file", name)
+		}
+		if s := r.routingOf(name); s == nil || s.Mode != "round_robin" {
+			t.Errorf("%q: %+v", name, s)
+		}
+		r.served(r.plain("qwen"), "gamma", "gamma")
+		if code, body := r.api("DELETE", "/models/routing?name="+url.QueryEscape(name), ""); code != 204 || r.routingOf(name) != nil {
+			t.Errorf("%q: clear %d %s", name, code, body)
+		}
+	}
+}
+
+func TestRoutingNeverWritesWhatItCannotRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "routing.json")
+	repo := file_repository.NewRoutingRepository(path)
+	set := func(name string, s entity.Routing) error {
+		return repo.Update(func(m map[string]entity.Routing) error { m[name] = s; return nil })
+	}
+	if err := set("a:latest", entity.Routing{Mode: "fallback"}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	for name, s := range map[string]entity.Routing{"b": {Mode: "random"}, "a": {Mode: "fallback"}, "c": {Mode: "fallback", Workers: []string{"x", "x"}}} {
+		if set(name, s) == nil {
+			t.Errorf("wrote %q %+v", name, s)
+		}
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Errorf("file changed: %s", after)
+	}
+}
+
+// The other tests build a hub of their own; this is the one that ships.
+func TestRealHubKeepsAndShowsRouting(t *testing.T) {
+	dir := t.TempDir()
+	rewrite(t, filepath.Join(dir, "hive.yaml"), config)
+	keysPath := filepath.Join(dir, "data", "keys.json")
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- RunHub(ctx, HubOptions{ConfigPath: filepath.Join(dir, "hive.yaml"), KeysPath: keysPath, Listen: addr, InContainer: true})
+	}()
+	defer func() { cancel(); <-done }()
+	up := false
+	for range 200 {
+		if c, err := net.Dial("tcp", addr); err == nil {
+			c.Close()
+			up = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !up {
+		t.Fatal("the hub did not start")
+	}
+	admin, _ := NewAdmin(keysPath).AdminKey()
+	api := "http://" + addr + "/hive/api/v1"
+	if code, body, _ := do(t, "PUT", api+"/models/routing", admin, `{"name":"qwen","mode":"round_robin"}`); code != 204 {
+		t.Errorf("save: %d %s", code, body)
+	}
+	if _, body, _ := do(t, "GET", api+"/overview", admin, ""); !strings.Contains(body, `"routing":{"mode":"round_robin","workers":[]}`) {
+		t.Errorf("overview: %s", body)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "data", "routing.json")); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestRoutingMissingFile(t *testing.T) {

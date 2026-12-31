@@ -168,17 +168,20 @@ func (u *HubUsecaseImpl) try(ctx context.Context, path string, w entity.Worker, 
 			upstream.Close()
 		}
 	}()
-	if retryable(res.StatusCode) && !last {
-		io.Copy(io.Discard, io.LimitReader(upstream, 4096))
-		return nil, since, fmt.Errorf("status %d", res.StatusCode)
+	limit := u.Hold
+	if limit == 0 {
+		limit = holdLimit
+	}
+	if retryable(res.StatusCode) {
+		if !last {
+			return nil, since, fmt.Errorf("status %d", res.StatusCode)
+		}
+		// Worth passing on, but not worth waiting for without end.
+		defer time.AfterFunc(limit, func() { upstream.Close() }).Stop()
 	}
 	ok := res.StatusCode >= 200 && res.StatusCode < 300
 	if ok && strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
 		s := newHeldStream(upstream)
-		limit := u.Hold
-		if limit == 0 {
-			limit = holdLimit
-		}
 		if since, err = s.hold(path, limit); err != nil {
 			s.Close()
 			return nil, since, err
@@ -201,7 +204,8 @@ func (u *HubUsecaseImpl) try(ctx context.Context, path string, w entity.Worker, 
 var errNoContent = errors.New("the reply has no content")
 
 // answers reports whether a whole reply, or one event of a stream, carries
-// something for the client: for chat, text or a tool call.
+// something for the client. For chat that is text, a tool call, or word that the
+// token limit was reached: such a reply is complete, however little it says.
 func answers(path string, b []byte) bool {
 	if path != chatPath {
 		return json.Valid(b)
@@ -214,6 +218,7 @@ func answers(path string, b []byte) bool {
 		Choices []struct {
 			Message message `json:"message"`
 			Delta   message `json:"delta"`
+			Finish  string  `json:"finish_reason"`
 		} `json:"choices"`
 	}
 	if json.Unmarshal(b, &reply) != nil {
@@ -224,11 +229,18 @@ func answers(path string, b []byte) bool {
 		return s != "" && s != "null" && s != `""` && s != "[]"
 	}
 	for _, c := range reply.Choices {
-		if filled(c.Message.Content) || filled(c.Message.ToolCalls) || filled(c.Delta.Content) || filled(c.Delta.ToolCalls) {
+		if c.Finish == "length" || filled(c.Message.Content) || filled(c.Message.ToolCalls) || filled(c.Delta.Content) || filled(c.Delta.ToolCalls) {
 			return true
 		}
 	}
 	return false
+}
+
+func reportsError(event []byte) bool {
+	var e struct {
+		Error any `json:"error"`
+	}
+	return json.Unmarshal(event, &e) == nil && e.Error != nil
 }
 
 type streamLine struct {
@@ -269,7 +281,7 @@ func newHeldStream(body io.ReadCloser) *heldStream {
 }
 
 // hold returns once there is content or limit has passed, or an error when the
-// stream ended first. first is when its first event came.
+// stream ended or reported an error first. first is when its first event came.
 func (s *heldStream) hold(path string, limit time.Duration) (first time.Time, err error) {
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
@@ -281,13 +293,18 @@ func (s *heldStream) hold(path string, limit time.Duration) (first time.Time, er
 			s.ready.Write(l.b)
 			s.err = l.err
 			if data, ok := bytes.CutPrefix(l.b, []byte("data:")); ok {
-				if data = bytes.TrimSpace(data); !bytes.Equal(data, []byte("[DONE]")) {
-					if first.IsZero() {
-						first = time.Now()
-					}
-					if answers(path, data) {
-						return first, nil
-					}
+				data = bytes.TrimSpace(data)
+				if bytes.Equal(data, []byte("[DONE]")) {
+					return first, errNoContent
+				}
+				if first.IsZero() {
+					first = time.Now()
+				}
+				if answers(path, data) {
+					return first, nil
+				}
+				if reportsError(data) {
+					return first, errors.New("the stream reported an error")
 				}
 			}
 			if l.err == io.EOF {

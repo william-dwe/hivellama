@@ -175,13 +175,17 @@ Read it from `routing` in `GET /overview`. The last save wins: `If-Match` is not
 tried when one cannot be reached, replies 401, 403, 404, 429 or 5xx, breaks off, or ends without
 content. For chat, content is text or a tool call, not a role or reasoning.
 
+- A reply that ends at the token limit (`finish_reason` is `length`) is complete, even with no
+  text or tool call: it is passed on and no other worker is tried. An empty reply that ends in
+  any other way is a failure.
+
 - A streamed reply is held back, headers too, until its first content, but for at most 20 seconds
   from the worker's headers. After that the hub stays with this worker and passes on what there
   is. Loading a model comes before the headers, so it does not count.
 - A reply that is not streamed is held until it is whole.
 - After content was sent, or when the client leaves, no other worker is tried.
-- When all fail, the client gets the last worker's error reply, or 502 "every worker that has
-  this model failed to answer" if that one sent none.
+- When all fail, the client gets the last worker's error reply if it arrives whole within 20
+  seconds, or 502 "every worker that has this model failed to answer".
 - A request can be computed more than once. Usage counts only the reply that was passed on.
 
 **Without a setting**, workers that have the model loaded go first, then the least busy. The next
@@ -258,7 +262,7 @@ to let the vision adapter know what a model can read.
   the binary. It holds no data until signed in, and fetches nothing from elsewhere.
 - Pages: Endpoint & Keys, Hive Workers, Models, Adapters, Usage, Settings.
   Each model has its own page at `/dashboard#/model/<name>`, with the name percent-encoded
-  (`#/model/qwen3%3A0.6b`).
+  (`#/model/qwen3%3A0.6b`), where its routing is set.
 - Workers report model names and error text, so the page renders them as text only, never as
   HTML, under `Content-Security-Policy: default-src 'self'`.
 
