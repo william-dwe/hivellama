@@ -20,14 +20,14 @@ import (
 
 // AdminHandler serves the admin API and the dashboard that uses it.
 type AdminHandler struct {
-	hub    usecase.HubUsecase
-	manage usecase.ManageUsecase
-	usage  usecase.UsageUsecase
-	join   usecase.JoinHiveUsecase
+	hub       usecase.HubUsecase
+	dashboard usecase.DashboardUsecase
+	usage     usecase.UsageUsecase
+	join      usecase.JoinHiveUsecase
 }
 
-func NewAdminHandler(h usecase.HubUsecase, m usecase.ManageUsecase, u usecase.UsageUsecase, j usecase.JoinHiveUsecase) *AdminHandler {
-	return &AdminHandler{hub: h, manage: m, usage: u, join: j}
+func NewAdminHandler(h usecase.HubUsecase, m usecase.DashboardUsecase, u usecase.UsageUsecase, j usecase.JoinHiveUsecase) *AdminHandler {
+	return &AdminHandler{hub: h, dashboard: m, usage: u, join: j}
 }
 
 // The page is built from web/ into dashboard/dist. A build without it still
@@ -116,7 +116,7 @@ const (
 // session is the signed-in dashboard's token, or "".
 func (h *AdminHandler) session(r *http.Request) string {
 	c, err := r.Cookie(sessionCookie)
-	if err != nil || r.Header.Get(csrfHeader) == "" || !h.manage.SignedIn(c.Value) {
+	if err != nil || r.Header.Get(csrfHeader) == "" || !h.dashboard.SignedIn(c.Value) {
 		return ""
 	}
 	return c.Value
@@ -138,11 +138,11 @@ func (h *AdminHandler) guard(check func(key, source string) error, next http.Han
 
 // admin is guard for what only the admin may see or change.
 func (h *AdminHandler) admin(next http.HandlerFunc) http.HandlerFunc {
-	return h.guard(h.manage.AuthWrite, next)
+	return h.guard(h.dashboard.AuthWrite, next)
 }
 
 func (h *AdminHandler) Overview() http.HandlerFunc {
-	return h.guard(h.manage.AuthRead, func(w http.ResponseWriter, r *http.Request) {
+	return h.guard(h.dashboard.AuthRead, func(w http.ResponseWriter, r *http.Request) {
 		o, err := h.hub.Overview()
 		if err != nil {
 			writeAPIError(w, err)
@@ -178,7 +178,7 @@ func (h *AdminHandler) AddWorker() http.HandlerFunc {
 			writeAPIError(w, errorlist.ErrInvalidName)
 			return
 		}
-		key, err := h.manage.AddWorker(in.Name, source(r))
+		key, err := h.dashboard.AddWorker(in.Name, source(r))
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -190,7 +190,7 @@ func (h *AdminHandler) AddWorker() http.HandlerFunc {
 func (h *AdminHandler) RotateWorker() http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
-		key, err := h.manage.RotateWorker(name, source(r))
+		key, err := h.dashboard.RotateWorker(name, source(r))
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -201,7 +201,7 @@ func (h *AdminHandler) RotateWorker() http.HandlerFunc {
 
 func (h *AdminHandler) RemoveWorker() http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {
-		if err := h.manage.RemoveWorker(r.PathValue("name"), source(r)); err != nil {
+		if err := h.dashboard.RemoveWorker(r.PathValue("name"), source(r)); err != nil {
 			writeAPIError(w, err)
 			return
 		}
@@ -225,7 +225,7 @@ func (h *AdminHandler) PutModel() http.HandlerFunc {
 			writeAPIError(w, errorlist.ErrInvalidModel)
 			return
 		}
-		rev, err := h.manage.PutModel(ifMatch(r), entity.Model{
+		rev, err := h.dashboard.PutModel(ifMatch(r), entity.Model{
 			Name: in.Name, Type: in.Type, Workers: in.Workers, KeepLoaded: in.KeepLoaded, SizeGB: in.SizeGB,
 		}, source(r))
 		if err != nil {
@@ -238,7 +238,7 @@ func (h *AdminHandler) PutModel() http.HandlerFunc {
 
 func (h *AdminHandler) DeleteModel() http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := h.manage.DeleteModel(ifMatch(r), r.URL.Query().Get("name"), source(r)); err != nil {
+		if _, err := h.dashboard.DeleteModel(ifMatch(r), r.URL.Query().Get("name"), source(r)); err != nil {
 			writeAPIError(w, err)
 			return
 		}
@@ -261,7 +261,7 @@ type newKey struct {
 
 func (h *AdminHandler) Keys() http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {
-		list, err := h.manage.ListKeys()
+		list, err := h.dashboard.ListKeys()
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -284,7 +284,7 @@ func (h *AdminHandler) AddKey() http.HandlerFunc {
 			writeAPIError(w, errorlist.ErrInvalidKeyName)
 			return
 		}
-		key, err := h.manage.AddKey(in.Name, in.Access, source(r))
+		key, err := h.dashboard.AddKey(in.Name, in.Access, source(r))
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -303,7 +303,7 @@ func (h *AdminHandler) ChangeKey() http.HandlerFunc {
 			writeAPIError(w, errorlist.ErrInvalidAccess)
 			return
 		}
-		if err := h.manage.ChangeKey(r.PathValue("name"), in.Enabled, in.Access, source(r)); err != nil {
+		if err := h.dashboard.ChangeKey(r.PathValue("name"), in.Enabled, in.Access, source(r)); err != nil {
 			writeAPIError(w, err)
 			return
 		}
@@ -314,7 +314,7 @@ func (h *AdminHandler) ChangeKey() http.HandlerFunc {
 func (h *AdminHandler) RotateKey() http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
-		key, err := h.manage.RotateKey(name, source(r))
+		key, err := h.dashboard.RotateKey(name, source(r))
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -325,7 +325,7 @@ func (h *AdminHandler) RotateKey() http.HandlerFunc {
 
 func (h *AdminHandler) RemoveKey() http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {
-		if err := h.manage.RemoveKey(r.PathValue("name"), source(r)); err != nil {
+		if err := h.dashboard.RemoveKey(r.PathValue("name"), source(r)); err != nil {
 			writeAPIError(w, err)
 			return
 		}
@@ -335,7 +335,7 @@ func (h *AdminHandler) RemoveKey() http.HandlerFunc {
 
 func (h *AdminHandler) Adapters() http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {
-		a, err := h.manage.Adapters()
+		a, err := h.dashboard.Adapters()
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -351,7 +351,7 @@ func (h *AdminHandler) SaveAdapters() http.HandlerFunc {
 			writeAPIError(w, errorlist.ErrInvalidAdapter)
 			return
 		}
-		if err := h.manage.SaveAdapters(in, source(r)); err != nil {
+		if err := h.dashboard.SaveAdapters(in, source(r)); err != nil {
 			writeAPIError(w, err)
 			return
 		}
@@ -371,7 +371,7 @@ func (h *AdminHandler) Usage() http.HandlerFunc {
 
 func (h *AdminHandler) Settings() http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, h.manage.Settings())
+		writeJSON(w, http.StatusOK, h.dashboard.Settings())
 	})
 }
 
@@ -382,7 +382,7 @@ func (h *AdminHandler) SaveSettings() http.HandlerFunc {
 			writeAPIError(w, errorlist.ErrInvalidSettings)
 			return
 		}
-		if err := h.manage.SaveSettings(in, source(r)); err != nil {
+		if err := h.dashboard.SaveSettings(in, source(r)); err != nil {
 			writeAPIError(w, err)
 			return
 		}

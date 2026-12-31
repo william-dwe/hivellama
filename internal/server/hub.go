@@ -22,8 +22,8 @@ type HubOptions struct {
 	InContainer bool
 }
 
-func NewAdmin(keysPath string) usecase.AdminUsecase {
-	return usecase.NewAdminUsecase(repository.NewKeyRepository(keysPath))
+func NewAdmin(keysPath string) usecase.CredentialUsecase {
+	return usecase.NewCredentialUsecase(repository.NewKeyRepository(keysPath))
 }
 
 func RunHub(ctx context.Context, o HubOptions) error {
@@ -48,7 +48,7 @@ func RunHub(ctx context.Context, o HubOptions) error {
 		return fmt.Errorf("models: %w", err)
 	}
 	keys := repository.NewKeyRepository(o.KeysPath)
-	if err := usecase.NewAdminUsecase(keys).Init(); err != nil {
+	if err := usecase.NewCredentialUsecase(keys).Init(); err != nil {
 		return fmt.Errorf("keys: %w", err)
 	}
 	workers := repository.NewWorkerRepository()
@@ -72,12 +72,12 @@ func RunHub(ctx context.Context, o HubOptions) error {
 		Keys: keys, Config: cfg, Workers: workers,
 		Upstream: repository.NewUpstreamRepository(), Adapters: adapters,
 	})
-	manage := usecase.NewManageUsecase(usecase.ManageConfig{Keys: keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings})
-	join := usecase.NewJoinHiveUsecase(keys, manage, nil)
+	dashboard := usecase.NewDashboardUsecase(usecase.DashboardConfig{Keys: keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings})
+	join := usecase.NewJoinHiveUsecase(keys, dashboard, nil)
 	l, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
 	}
 	slog.Info("hub listening", "address", listen, "models", path)
-	return serve(ctx, l, HubRoutes(handler.NewHubHandler(hub, usage, o.DistDir), handler.NewAdminHandler(hub, manage, usage, join)))
+	return serve(ctx, l, HubRoutes(handler.NewHubHandler(hub, usage, o.DistDir), handler.NewAdminHandler(hub, dashboard, usage, join)))
 }

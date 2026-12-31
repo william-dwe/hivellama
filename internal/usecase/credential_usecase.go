@@ -6,7 +6,7 @@ import (
 	"github.com/william-dwe/hivellama/internal/repository"
 )
 
-type AdminUsecase interface {
+type CredentialUsecase interface {
 	// Init creates the client, admin and viewer keys if they are missing.
 	Init() error
 	ClientKey() (string, error)
@@ -18,11 +18,13 @@ type AdminUsecase interface {
 	RemoveWorker(name string) error
 }
 
-type AdminUsecaseImpl struct{ keys repository.KeyRepository }
+type CredentialUsecaseImpl struct{ keys repository.KeyRepository }
 
-func NewAdminUsecase(k repository.KeyRepository) *AdminUsecaseImpl { return &AdminUsecaseImpl{keys: k} }
+func NewCredentialUsecase(k repository.KeyRepository) *CredentialUsecaseImpl {
+	return &CredentialUsecaseImpl{keys: k}
+}
 
-func (u *AdminUsecaseImpl) Init() error {
+func (u *CredentialUsecaseImpl) Init() error {
 	return u.keys.Update(func(k *repository.Keys) error {
 		if k.Client == "" {
 			k.Client = repository.NewKey()
@@ -37,22 +39,22 @@ func (u *AdminUsecaseImpl) Init() error {
 	})
 }
 
-func (u *AdminUsecaseImpl) ClientKey() (string, error) {
+func (u *CredentialUsecaseImpl) ClientKey() (string, error) {
 	k, err := u.keys.Load()
 	return k.Client, err
 }
 
-func (u *AdminUsecaseImpl) AdminKey() (string, error) {
+func (u *CredentialUsecaseImpl) AdminKey() (string, error) {
 	k, err := u.keys.Load()
 	return k.Admin, err
 }
 
-func (u *AdminUsecaseImpl) ViewerKey() (string, error) {
+func (u *CredentialUsecaseImpl) ViewerKey() (string, error) {
 	k, err := u.keys.Load()
 	return k.Viewer, err
 }
 
-func (u *AdminUsecaseImpl) RotateWorker(name string) (string, error) {
+func (u *CredentialUsecaseImpl) RotateWorker(name string) (string, error) {
 	key := repository.NewKey()
 	return key, u.keys.Update(func(k *repository.Keys) error {
 		if k.Workers[name] == "" {
@@ -63,7 +65,7 @@ func (u *AdminUsecaseImpl) RotateWorker(name string) (string, error) {
 	})
 }
 
-func (u *AdminUsecaseImpl) AddWorker(name string) (string, error) {
+func (u *CredentialUsecaseImpl) AddWorker(name string) (string, error) {
 	if !entity.ValidWorkerName(name) {
 		return "", errorlist.ErrInvalidName
 	}
@@ -77,7 +79,7 @@ func (u *AdminUsecaseImpl) AddWorker(name string) (string, error) {
 	})
 }
 
-func (u *AdminUsecaseImpl) RemoveWorker(name string) error {
+func (u *CredentialUsecaseImpl) RemoveWorker(name string) error {
 	return u.keys.Update(func(k *repository.Keys) error {
 		if k.Workers[name] == "" {
 			return errorlist.ErrUnknownWorker

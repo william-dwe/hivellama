@@ -49,7 +49,7 @@ func checkPassword(password, stored string) bool {
 
 // Login takes the password, or the admin key, which also works when the
 // password is forgotten or not yet set.
-func (u *ManageUsecaseImpl) Login(secret, source string) (string, time.Duration, error) {
+func (u *DashboardUsecaseImpl) Login(secret, source string) (string, time.Duration, error) {
 	if err := u.attempt(source); err != nil {
 		return "", 0, err
 	}
@@ -81,7 +81,7 @@ func (u *ManageUsecaseImpl) Login(secret, source string) (string, time.Duration,
 
 // attempt counts a sign-in before it is checked, so that guesses sent at once
 // cannot slip past the limit.
-func (u *ManageUsecaseImpl) attempt(source string) error {
+func (u *DashboardUsecaseImpl) attempt(source string) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	f := u.window(source)
@@ -93,26 +93,26 @@ func (u *ManageUsecaseImpl) attempt(source string) error {
 	return nil
 }
 
-func (u *ManageUsecaseImpl) SignedIn(token string) bool {
+func (u *DashboardUsecaseImpl) SignedIn(token string) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	until, ok := u.sessions[token]
 	return ok && u.Now().Before(until)
 }
 
-func (u *ManageUsecaseImpl) Logout(token string) {
+func (u *DashboardUsecaseImpl) Logout(token string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	delete(u.sessions, token)
 }
 
-func (u *ManageUsecaseImpl) PasswordSet() (bool, error) {
+func (u *DashboardUsecaseImpl) PasswordSet() (bool, error) {
 	keys, err := u.Keys.Load()
 	return keys.Password != "", err
 }
 
 // SetPassword ends every session but the caller's.
-func (u *ManageUsecaseImpl) SetPassword(password, keep, source string) error {
+func (u *DashboardUsecaseImpl) SetPassword(password, keep, source string) error {
 	if len(password) < minPassword || len(password) > 200 {
 		return errorlist.ErrWeakPassword
 	}

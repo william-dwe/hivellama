@@ -40,7 +40,7 @@ func newAdminRig(t *testing.T) *adminRig {
 		t.Fatal(err)
 	}
 	r.keys = repository.NewKeyRepository(filepath.Join(r.dir, "keys.json"))
-	admin := usecase.NewAdminUsecase(r.keys)
+	admin := usecase.NewCredentialUsecase(r.keys)
 	if err := admin.Init(); err != nil {
 		t.Fatal(err)
 	}
@@ -55,8 +55,8 @@ func newAdminRig(t *testing.T) *adminRig {
 	usage := usecase.NewUsageUsecase(file_repository.NewUsageRepository(filepath.Join(r.dir, "usage.json")), settings, now)
 	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: r.keys, Config: cfg, Workers: workers,
 		Upstream: repository.NewUpstreamRepository(), Adapters: adapters, Now: now})
-	manage := usecase.NewManageUsecase(usecase.ManageConfig{Keys: r.keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings, Now: now})
-	s := httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, r.dir), handler.NewAdminHandler(hub, manage, usage, usecase.NewJoinHiveUsecase(r.keys, manage, now))))
+	dashboard := usecase.NewDashboardUsecase(usecase.DashboardConfig{Keys: r.keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings, Now: now})
+	s := httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, r.dir), handler.NewAdminHandler(hub, dashboard, usage, usecase.NewJoinHiveUsecase(r.keys, dashboard, now))))
 	t.Cleanup(s.Close)
 	r.url = s.URL
 	return r
@@ -134,7 +134,7 @@ func TestInitAddsAViewerKeyToAnOldKeyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := repository.NewKeyRepository(path)
-	admin := usecase.NewAdminUsecase(keys)
+	admin := usecase.NewCredentialUsecase(keys)
 	if err := admin.Init(); err != nil {
 		t.Fatal(err)
 	}

@@ -20,9 +20,9 @@ func settingsFrom(r file_repository.SettingsRepository) entity.Settings {
 	return s
 }
 
-func (u *ManageUsecaseImpl) Settings() entity.Settings { return settingsFrom(u.SettingsRepo) }
+func (u *DashboardUsecaseImpl) Settings() entity.Settings { return settingsFrom(u.SettingsRepo) }
 
-func (u *ManageUsecaseImpl) SaveSettings(s entity.Settings, source string) error {
+func (u *DashboardUsecaseImpl) SaveSettings(s entity.Settings, source string) error {
 	if !s.Valid() || u.SettingsRepo == nil {
 		return errorlist.ErrInvalidSettings
 	}
