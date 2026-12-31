@@ -143,8 +143,9 @@ and the page must say so before confirming.
 
 ## Built-in dashboard
 
-- `GET /dashboard`: one page (no key needed to load it; it holds no data), plain HTML, CSS and JavaScript embedded in the binary. No build
-  step, no third-party assets. `/status` redirects to it.
+- `GET /dashboard`: one page (no key needed to load it; it holds no data), written in React and
+  TypeScript under `web/`, built with Vite and embedded in the binary. No third-party assets are
+  fetched at run time. `/status` redirects to it.
 - The admin key is typed in once and kept in `sessionStorage`, so closing the tab forgets it.
 - Shows workers, models and each assignment's state, and a notice when `differs_from_file`. Actions: add, rotate and revoke a
   worker; add, edit and remove a model.

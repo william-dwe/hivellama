@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -26,10 +27,15 @@ func NewAdminHandler(h usecase.HubUsecase, m usecase.ManageUsecase) *AdminHandle
 	return &AdminHandler{hub: h, manage: m}
 }
 
-//go:embed dashboard
+// The page is built from web/ into dashboard/dist. A build without it still
+// compiles, and says so when the dashboard is opened.
+//
+//go:embed all:dashboard
 var dashboard embed.FS
 
-// Dashboard serves the page and its two files. They hold no data, so no key.
+const notBuilt = "The dashboard is not part of this build. Run `npm ci && npm run build` in web/, then build again."
+
+// Dashboard serves the page and its files. They hold no data, so no key.
 func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
 	if name == "" {
@@ -38,7 +44,12 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeFileFS(w, r, dashboard, "dashboard/"+name)
+	if _, err := fs.Stat(dashboard, "dashboard/dist/index.html"); err != nil && name == "index.html" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, notBuilt)
+		return
+	}
+	http.ServeFileFS(w, r, dashboard, "dashboard/dist/"+name)
 }
 
 func source(r *http.Request) string {

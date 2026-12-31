@@ -86,3 +86,14 @@ If you connected a device to 9router directly before, remove that provider.
 - The memory and disk check before a download needs the model's `size_gb`.
 - Not yet tried with a real Ollama, on a real Mac, or with the Linux worker containers.
 
+
+## Development
+
+```bash
+go test ./...
+cd web && npm ci && npm run build   # builds the dashboard into the hub
+HIVE_HUB=http://<hub>:11600 npm run dev   # or work on it live against a running hub
+```
+
+Docker builds the dashboard itself. A plain `go build` without the npm step works, but has no
+dashboard.

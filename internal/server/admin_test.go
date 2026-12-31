@@ -338,10 +338,28 @@ func TestOverviewStates(t *testing.T) {
 	}
 }
 
+// React renders text safely; these are the ways around that.
+func TestDashboardSourceNeverParsesHTML(t *testing.T) {
+	files, err := filepath.Glob("../../web/src/*")
+	if err != nil || len(files) == 0 {
+		t.Fatal("no dashboard source", err)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []string{"dangerouslySetInnerHTML", "innerHTML", "insertAdjacentHTML", "document.write", "eval("} {
+			if strings.Contains(string(b), bad) {
+				t.Errorf("%s uses %s", f, bad)
+			}
+		}
+	}
+}
+
 func TestDashboard(t *testing.T) {
 	r := newAdminRig(t)
-	for path, kind := range map[string]string{"/dashboard": "text/html", "/status": "text/html",
-		"/dashboard/app.js": "text/javascript", "/dashboard/style.css": "text/css"} {
+	for path, kind := range map[string]string{"/dashboard": "text/html", "/status": "text/html"} {
 		code, body, h := do(t, "GET", r.url+path, "", "")
 		if code != 200 || !strings.HasPrefix(h.Get("Content-Type"), kind) ||
 			!strings.HasPrefix(h.Get("Content-Security-Policy"), "default-src 'self'") {

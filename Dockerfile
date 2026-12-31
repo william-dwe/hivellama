@@ -1,11 +1,19 @@
-# Base images pinned by digest. Modules are pinned by go.mod and checked against go.sum.
+# Base images pinned by digest. Go modules are pinned by go.sum, npm packages by package-lock.json.
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
 FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOFLAGS=-mod=readonly
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 COPY . .
-RUN go vet ./... && go build -trimpath -ldflags=-s -o /out/hive ./cmd/hive \
+COPY --from=web /src/internal/handler/dashboard/dist internal/handler/dashboard/dist
+RUN test -f internal/handler/dashboard/dist/app.js && go vet ./... && go build -trimpath -ldflags=-s -o /out/hive ./cmd/hive \
  && GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags=-s -o /out/dist/hive-darwin-arm64 ./cmd/hive
 
 FROM scratch
