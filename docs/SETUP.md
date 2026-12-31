@@ -33,8 +33,8 @@ changes stay, restarts and rebuilds included, until the models in `hive.yaml` ch
 replaces the whole list, and the old one is kept as `models.yaml.bak`.
 [ADMIN.md](ADMIN.md#where-model-assignments-live) has the full rules.
 
-Fill in a model's size (`size_gb`) if you can. Without it the hub can't check memory and disk before
-the download starts.
+Fill in a model's size (`size_gb`) if you can. Without it the hub can't check memory and free disk
+space before the download starts, and the download [can fill the disk](#sharing-limits).
 
 ## Giving a worker its key
 
@@ -91,7 +91,9 @@ hub only plans around them.
 
 - A model larger than the memory limit is refused. The size counted is its file size plus a fifth.
 - The limit is for each model, not for all together. On Linux, `HIVE_OLLAMA_MEM` caps the total.
-- Without a known size, the worker stops a download when Ollama reports a size over the limits.
+- Without a size filled in, the worker stops a download only when Ollama reports a size over these
+  limits. Nothing compares it with the space really free, so it can fill the disk. Fill in the size,
+  or keep `--max-disk` below the free space.
 - A worker at its request limit answers 429, and the hub tries the next worker.
 
 ## Updating the hub

@@ -168,8 +168,9 @@ Add these to `./hive worker up`. They are remembered.
 - A Mac worker doesn't start by itself after a reboot.
 - The hub is one machine. If it is down, so is the endpoint.
 - You place the models yourself; the hub doesn't choose devices for you.
-- The hub can check that a model fits before the download only if you fill in its size. Without it,
-  the worker stops the download when it sees that its limits would be passed.
+- **Fill in a model's size, or its download can fill the disk.** Only then does the hub compare it
+  with the device's free space. Without a size, the worker checks just its own limits (`--max-disk`
+  and `--max-memory`), not the space that is really free.
 - No reranking.
 
 ## Development
