@@ -11,6 +11,7 @@ import (
 	"github.com/william-dwe/hivellama/internal/entity"
 	"github.com/william-dwe/hivellama/internal/errorlist"
 	"github.com/william-dwe/hivellama/internal/repository"
+	"github.com/william-dwe/hivellama/internal/repository/file_repository"
 )
 
 // ManageUsecase is what the admin API may do. source is the caller's IP.
@@ -50,9 +51,9 @@ type ManageConfig struct {
 	Config  repository.ConfigRepository
 	Workers repository.WorkerRepository
 	// AdapterRepo is the same one the hub routes by.
-	AdapterRepo repository.AdapterRepository
+	AdapterRepo file_repository.AdapterRepository
 	// SettingsRepo nil means the defaults, which then cannot be changed.
-	SettingsRepo repository.SettingsRepository
+	SettingsRepo file_repository.SettingsRepository
 	Now          func() time.Time
 }
 

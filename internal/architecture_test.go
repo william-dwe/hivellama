@@ -11,12 +11,13 @@ import (
 
 func TestLayersImportOnlyWhatTheyMay(t *testing.T) {
 	allowed := map[string][]string{
-		"entity":     {},
-		"errorlist":  {},
-		"middleware": {},
-		"repository": {"entity", "errorlist"},
-		"usecase":    {"entity", "errorlist", "repository"},
-		"handler":    {"entity", "errorlist", "usecase"},
+		"entity":                     {},
+		"errorlist":                  {},
+		"middleware":                 {},
+		"repository":                 {"entity", "errorlist"},
+		"repository/file_repository": {"entity", "errorlist", "repository"},
+		"usecase":                    {"entity", "errorlist", "repository", "repository/file_repository"},
+		"handler":                    {"entity", "errorlist", "usecase"},
 	}
 	for layer, may := range allowed {
 		files, err := filepath.Glob(layer + "/*.go")

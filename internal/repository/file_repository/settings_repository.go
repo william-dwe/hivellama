@@ -1,4 +1,4 @@
-package repository
+package file_repository
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/william-dwe/hivellama/internal/entity"
+	"github.com/william-dwe/hivellama/internal/repository"
 )
 
 type SettingsRepository interface {
@@ -49,5 +50,5 @@ func (r *SettingsRepositoryImpl) Save(s entity.Settings) error {
 	if err != nil {
 		return err
 	}
-	return WriteSecret(r.path, b)
+	return repository.WriteSecret(r.path, b)
 }

@@ -1,4 +1,4 @@
-package repository
+package file_repository
 
 import (
 	"encoding/json"
@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/william-dwe/hivellama/internal/entity"
+	"github.com/william-dwe/hivellama/internal/repository"
 )
 
 // UsageRepository stores the counters. They hold no prompts or replies.
@@ -36,5 +37,5 @@ func (r *UsageRepositoryImpl) Save(u entity.Usage) error {
 	if err != nil {
 		return err
 	}
-	return WriteSecret(r.path, b)
+	return repository.WriteSecret(r.path, b)
 }

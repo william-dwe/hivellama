@@ -12,6 +12,7 @@ import (
 	"github.com/william-dwe/hivellama/internal/entity"
 	"github.com/william-dwe/hivellama/internal/handler"
 	"github.com/william-dwe/hivellama/internal/repository"
+	"github.com/william-dwe/hivellama/internal/repository/file_repository"
 	"github.com/william-dwe/hivellama/internal/usecase"
 )
 
@@ -52,9 +53,9 @@ func RunHub(ctx context.Context, o HubOptions) error {
 	}
 	workers := repository.NewWorkerRepository()
 	dir := filepath.Dir(o.KeysPath)
-	adapters := repository.NewAdapterRepository(filepath.Join(dir, "adapters.json"))
-	settings := repository.NewSettingsRepository(filepath.Join(dir, "settings.json"))
-	usage := usecase.NewUsageUsecase(repository.NewUsageRepository(filepath.Join(dir, "usage.json")), settings, nil)
+	adapters := file_repository.NewAdapterRepository(filepath.Join(dir, "adapters.json"))
+	settings := file_repository.NewSettingsRepository(filepath.Join(dir, "settings.json"))
+	usage := usecase.NewUsageUsecase(file_repository.NewUsageRepository(filepath.Join(dir, "usage.json")), settings, nil)
 	defer usage.Flush()
 	go func() {
 		for t := time.NewTicker(30 * time.Second); ; {

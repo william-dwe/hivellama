@@ -14,6 +14,7 @@ import (
 	"github.com/william-dwe/hivellama/internal/entity"
 	"github.com/william-dwe/hivellama/internal/handler"
 	"github.com/william-dwe/hivellama/internal/repository"
+	"github.com/william-dwe/hivellama/internal/repository/file_repository"
 	"github.com/william-dwe/hivellama/internal/usecase"
 )
 
@@ -48,9 +49,9 @@ func newAdminRig(t *testing.T) *adminRig {
 	r.alpha, _ = admin.AddWorker("alpha")
 	workers := repository.NewWorkerRepository()
 	now := func() time.Time { return r.clock }
-	adapters := repository.NewAdapterRepository(filepath.Join(r.dir, "adapters.json"))
-	settings := repository.NewSettingsRepository(filepath.Join(r.dir, "settings.json"))
-	usage := usecase.NewUsageUsecase(repository.NewUsageRepository(filepath.Join(r.dir, "usage.json")), settings, now)
+	adapters := file_repository.NewAdapterRepository(filepath.Join(r.dir, "adapters.json"))
+	settings := file_repository.NewSettingsRepository(filepath.Join(r.dir, "settings.json"))
+	usage := usecase.NewUsageUsecase(file_repository.NewUsageRepository(filepath.Join(r.dir, "usage.json")), settings, now)
 	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: r.keys, Config: cfg, Workers: workers,
 		Upstream: repository.NewUpstreamRepository(), Adapters: adapters, Now: now})
 	manage := usecase.NewManageUsecase(usecase.ManageConfig{Keys: r.keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings, Now: now})

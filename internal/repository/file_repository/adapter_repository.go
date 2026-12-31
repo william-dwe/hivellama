@@ -1,4 +1,4 @@
-package repository
+package file_repository
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/william-dwe/hivellama/internal/entity"
+	"github.com/william-dwe/hivellama/internal/repository"
 )
 
 // AdapterRepository keeps combos and the vision adapter in the hub's own file.
@@ -51,5 +52,5 @@ func (r *AdapterRepositoryImpl) Save(a entity.Adapters) error {
 	if err != nil {
 		return err
 	}
-	return WriteSecret(r.path, b)
+	return repository.WriteSecret(r.path, b)
 }

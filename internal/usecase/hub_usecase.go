@@ -17,6 +17,7 @@ import (
 	"github.com/william-dwe/hivellama/internal/entity"
 	"github.com/william-dwe/hivellama/internal/errorlist"
 	"github.com/william-dwe/hivellama/internal/repository"
+	"github.com/william-dwe/hivellama/internal/repository/file_repository"
 )
 
 type HubUsecase interface {
@@ -37,7 +38,7 @@ type HubConfig struct {
 	Config   repository.ConfigRepository
 	Workers  repository.WorkerRepository
 	Upstream repository.UpstreamRepository
-	Adapters repository.AdapterRepository // nil: no combos or vision adapter
+	Adapters file_repository.AdapterRepository // nil: no combos or vision adapter
 	Now      func() time.Time
 }
 

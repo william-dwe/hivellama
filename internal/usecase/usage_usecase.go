@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/william-dwe/hivellama/internal/entity"
-	"github.com/william-dwe/hivellama/internal/repository"
+	"github.com/william-dwe/hivellama/internal/repository/file_repository"
 )
 
 type UsageUsecase interface {
@@ -27,8 +27,8 @@ const (
 )
 
 type UsageUsecaseImpl struct {
-	repo     repository.UsageRepository
-	settings repository.SettingsRepository // nil: the defaults
+	repo     file_repository.UsageRepository
+	settings file_repository.SettingsRepository // nil: the defaults
 	now      func() time.Time
 
 	mu    sync.Mutex
@@ -36,7 +36,7 @@ type UsageUsecaseImpl struct {
 	dirty bool
 }
 
-func NewUsageUsecase(r repository.UsageRepository, s repository.SettingsRepository, now func() time.Time) *UsageUsecaseImpl {
+func NewUsageUsecase(r file_repository.UsageRepository, s file_repository.SettingsRepository, now func() time.Time) *UsageUsecaseImpl {
 	if now == nil {
 		now = time.Now
 	}

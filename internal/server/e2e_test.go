@@ -17,6 +17,7 @@ import (
 	"github.com/william-dwe/hivellama/internal/entity"
 	"github.com/william-dwe/hivellama/internal/handler"
 	"github.com/william-dwe/hivellama/internal/repository"
+	"github.com/william-dwe/hivellama/internal/repository/file_repository"
 	"github.com/william-dwe/hivellama/internal/usecase"
 )
 
@@ -130,8 +131,8 @@ func newRigWith(t *testing.T, config string, installed ...string) *rig {
 	r.client, _ = r.admin.ClientKey()
 	to := map[string]string{}
 	workers := repository.NewWorkerRepository()
-	usage := usecase.NewUsageUsecase(repository.NewUsageRepository(filepath.Join(dir, "usage.json")), nil, nil)
-	adapters := repository.NewAdapterRepository(filepath.Join(dir, "adapters.json"))
+	usage := usecase.NewUsageUsecase(file_repository.NewUsageRepository(filepath.Join(dir, "usage.json")), nil, nil)
+	adapters := file_repository.NewAdapterRepository(filepath.Join(dir, "adapters.json"))
 	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: keys, Config: cfg, Adapters: adapters,
 		Workers: workers, Upstream: route{to, repository.NewUpstreamRepository()}})
 	r.hub = httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, dir),

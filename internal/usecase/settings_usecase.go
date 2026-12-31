@@ -5,11 +5,11 @@ import (
 
 	"github.com/william-dwe/hivellama/internal/entity"
 	"github.com/william-dwe/hivellama/internal/errorlist"
-	"github.com/william-dwe/hivellama/internal/repository"
+	"github.com/william-dwe/hivellama/internal/repository/file_repository"
 )
 
 // settingsFrom never fails: a missing or broken file means the defaults.
-func settingsFrom(r repository.SettingsRepository) entity.Settings {
+func settingsFrom(r file_repository.SettingsRepository) entity.Settings {
 	if r == nil {
 		return entity.DefaultSettings()
 	}
