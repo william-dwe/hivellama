@@ -82,7 +82,8 @@ Everything a page needs, in one call. Poll every 5 seconds.
     "free_disk_bytes": 135600000000,
     "limits": { "max_memory_bytes": 36000000000, "max_disk_bytes": 50000000000, "max_parallel": 2 },
     "installed": [{ "name": "qwen3:0.6b", "size": 522000000 }],
-    "loaded": ["qwen3:0.6b"]
+    "loaded": ["qwen3:0.6b"],
+    "in_flight": 1
   }],
   "models": [{
     "name": "qwen3:0.6b",
@@ -100,6 +101,9 @@ Everything a page needs, in one call. Poll every 5 seconds.
 - Worker `state`: `online`, `draining`, `offline`, `never_seen` (added, never checked in).
   A worker that is `never_seen` has only `name` and `state`. The hub keeps check-ins in memory,
   so after a restart every worker is `never_seen` until it checks in again.
+- `in_flight` is how many requests this hub has with the worker at the moment of the call: from
+  when one is sent until its reply has ended. A request that starts and ends between two polls
+  is never seen here; `GET /usage` has it afterwards.
 - Assignment `state`: `loaded`, `ready`, `downloading` (`detail`: progress), `failed`
   (`detail`: reason), `too_big_memory`, `too_big_disk`, `pending`, `worker_offline`.
   `worker_offline` covers every worker that isn't `online` (draining and never seen too), and

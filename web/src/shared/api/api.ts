@@ -13,6 +13,7 @@ export type Worker = {
   limits: { max_memory_bytes: number; max_disk_bytes: number; max_parallel: number }
   installed: { name: string; size: number }[]
   loaded: string[]
+  in_flight: number // requests the hub has with it now
 }
 
 export type ModelSpec = {

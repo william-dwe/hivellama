@@ -55,6 +55,8 @@ type WorkerDetails struct {
 	Limits        Limits           `json:"limits"`
 	Installed     []InstalledModel `json:"installed"`
 	Loaded        []string         `json:"loaded"`
+	// InFlight is how many requests this hub has with the worker right now.
+	InFlight int `json:"in_flight"`
 }
 
 type ModelView struct {
