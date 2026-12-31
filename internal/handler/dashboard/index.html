@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hivellama</title>
+<link rel="stylesheet" href="/dashboard/style.css">
+<script src="/dashboard/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Hivellama</h1>
+  <span id="meta" class="muted"></span>
+  <button id="logout" type="button" hidden>Forget key</button>
+</header>
+<p id="error" role="alert" hidden></p>
+<noscript>This page needs JavaScript.</noscript>
+
+<form id="login" hidden>
+  <label>Admin key <input id="key" type="password" autocomplete="off" required></label>
+  <button>Open</button>
+  <p class="muted">On the hub: <code>./hive hub admin-key</code></p>
+</form>
+
+<main id="main" hidden>
+  <section id="newkey" class="panel" hidden>
+    <p><strong id="newkey-title"></strong> It is shown only this once.</p>
+    <p><code id="newkey-value"></code></p>
+    <p class="muted">On that device, clone the repository, run <code>./hive</code> and choose “Worker”.</p>
+    <button id="newkey-done" type="button">I have copied it</button>
+  </section>
+
+  <h2>Workers</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Name<th>State<th>Memory<th>Free disk<th>Limits<th>Installed<th>Actions</tr></thead>
+    <tbody id="workers"></tbody>
+  </table></div>
+  <form id="add-worker">
+    <label>New worker <input id="worker-name" required maxlength="63" pattern="[a-z0-9][a-z0-9\-]*" title="lowercase letters, digits and dashes"></label>
+    <button>Add worker</button>
+  </form>
+
+  <h2>Models</h2>
+  <p id="differs" class="notice" hidden><span class="state warn">Not in hive.yaml:</span>
+    these models differ from <code>hive.yaml</code> and will be replaced the next time it changes.
+    Workers delete downloads that are no longer assigned after their <code>--keep-unused</code> time.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Model<th>Type<th>Keep loaded<th>Size<th>Available<th>Workers<th>Actions</tr></thead>
+    <tbody id="models"></tbody>
+  </table></div>
+  <button id="add-model" type="button">Add model</button>
+
+  <form id="model" class="panel" hidden>
+    <h3 id="model-title"></h3>
+    <label>Name <input id="model-name" required maxlength="200" placeholder="qwen3:0.6b"></label>
+    <label>Type <select id="model-type">
+      <option value="chat">chat</option>
+      <option value="embedding">embedding</option>
+      <option value="systemone">systemone (decision model)</option>
+    </select></label>
+    <fieldset><legend>Workers</legend><div id="model-workers"></div></fieldset>
+    <label><input id="model-keep" type="checkbox"> Keep loaded</label>
+    <label>Size in GB <input id="model-size" type="number" min="0" step="any"></label>
+    <p class="muted">A size lets the hub skip workers that are too small before downloading.</p>
+    <button>Save</button> <button id="model-cancel" type="button">Cancel</button>
+  </form>
+</main>
+</body>
+</html>

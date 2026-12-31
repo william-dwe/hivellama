@@ -1,4 +1,5 @@
 # Models and the workers that should serve them. Changes apply without a restart.
+# A change to the models here replaces the hub's list, dashboard changes included.
 # Worker names are the ones given to `./hive hub add-worker`.
 models:
   # qwen3-coder:30b:  { type: chat,      workers: [personal-macbook], size_gb: 19 }

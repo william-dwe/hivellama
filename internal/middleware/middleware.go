@@ -21,7 +21,9 @@ func Log(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		start, rec := time.Now(), &recorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, req)
-		if req.URL.Path != "/hive/checkin" || rec.status != http.StatusOK {
+		// Workers and dashboards poll these every few seconds.
+		polled := req.URL.Path == "/hive/checkin" || req.URL.Path == "/hive/api/v1/overview"
+		if !polled || rec.status != http.StatusOK {
 			slog.Info("request", "method", req.Method, "path", req.URL.Path, "status", rec.status, "ms", time.Since(start).Milliseconds())
 		}
 	})

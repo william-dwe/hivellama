@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"path/filepath"
 
 	"github.com/william-dwe/hivellama/internal/entity"
 	"github.com/william-dwe/hivellama/internal/handler"
@@ -38,23 +39,26 @@ func RunHub(ctx context.Context, o HubOptions) error {
 			return fmt.Errorf("the hub only listens on a Tailscale address, not %q", listen)
 		}
 	}
-	cfg, err := repository.NewConfigRepository(o.ConfigPath)
+	// The hub's own list, beside the keys; ConfigPath seeds and overrides it.
+	path := filepath.Join(filepath.Dir(o.KeysPath), "models.yaml")
+	cfg, err := repository.NewConfigRepository(path, o.ConfigPath)
 	if err != nil {
-		return fmt.Errorf("config: %w", err)
+		return fmt.Errorf("models: %w", err)
 	}
 	keys := repository.NewKeyRepository(o.KeysPath)
 	if err := usecase.NewAdminUsecase(keys).Init(); err != nil {
 		return fmt.Errorf("keys: %w", err)
 	}
+	workers := repository.NewWorkerRepository()
 	hub := usecase.NewHubUsecase(usecase.HubConfig{
-		Keys: keys, Config: cfg,
-		Workers:  repository.NewWorkerRepository(),
+		Keys: keys, Config: cfg, Workers: workers,
 		Upstream: repository.NewUpstreamRepository(),
 	})
+	manage := usecase.NewManageUsecase(usecase.ManageConfig{Keys: keys, Config: cfg, Workers: workers})
 	l, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
 	}
-	slog.Info("hub listening", "address", listen)
-	return serve(ctx, l, HubRoutes(handler.NewHubHandler(hub, o.DistDir)))
+	slog.Info("hub listening", "address", listen, "models", path)
+	return serve(ctx, l, HubRoutes(handler.NewHubHandler(hub, o.DistDir), handler.NewAdminHandler(hub, manage)))
 }

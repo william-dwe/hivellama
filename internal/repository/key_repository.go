@@ -16,6 +16,8 @@ type Keys struct {
 	Client  string            `json:"client"`
 	Admin   string            `json:"admin"`
 	Workers map[string]string `json:"workers"`
+	// Viewer may only read the overview.
+	Viewer string `json:"viewer"`
 }
 
 type KeyRepository interface {

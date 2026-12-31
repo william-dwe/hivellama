@@ -98,7 +98,7 @@ func newRig(t *testing.T) *rig {
 	if err := os.WriteFile(cfgPath, []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := repository.NewConfigRepository(cfgPath)
+	cfg, err := repository.NewConfigRepository(filepath.Join(dir, "models.yaml"), cfgPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,9 +110,11 @@ func newRig(t *testing.T) *rig {
 	}
 	r.client, _ = r.admin.ClientKey()
 	to := map[string]string{}
+	workers := repository.NewWorkerRepository()
 	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: keys, Config: cfg,
-		Workers: repository.NewWorkerRepository(), Upstream: route{to, repository.NewUpstreamRepository()}})
-	r.hub = httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, dir)))
+		Workers: workers, Upstream: route{to, repository.NewUpstreamRepository()}})
+	r.hub = httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, dir),
+		handler.NewAdminHandler(hub, usecase.NewManageUsecase(usecase.ManageConfig{Keys: keys, Config: cfg, Workers: workers}))))
 	t.Cleanup(r.hub.Close)
 
 	for i, name := range []string{"alpha", "beta"} {
@@ -167,16 +169,16 @@ func (r *rig) chat(t *testing.T, model string) (int, string, http.Header) {
 func TestEveryEndpointNeedsAKey(t *testing.T) {
 	r := newRig(t)
 	for _, c := range [][2]string{{"POST", "/v1/chat/completions"}, {"POST", "/v1/embeddings"},
-		{"POST", "/v1/systemone"}, {"GET", "/v1/models"}, {"POST", "/hive/checkin"}, {"GET", "/status"}, {"GET", "/hive/download/darwin-arm64"}} {
+		{"POST", "/v1/systemone"}, {"GET", "/v1/models"}, {"POST", "/hive/checkin"}, {"GET", "/hive/api/v1/overview"}, {"GET", "/hive/download/darwin-arm64"}} {
 		for _, key := range []string{"", "wrong"} {
 			if code, _, _ := do(t, c[0], r.hub.URL+c[1], key, `{"model":"qwen","name":"alpha"}`); code != 401 {
 				t.Errorf("%s %s with key %q: %d", c[0], c[1], key, code)
 			}
 		}
 	}
-	// The client key opens neither the status page nor a worker.
-	if code, _, _ := do(t, "GET", r.hub.URL+"/status", r.client, ""); code != 401 {
-		t.Errorf("status with client key: %d", code)
+	// The client key opens neither the admin API nor a worker.
+	if code, _, _ := do(t, "GET", r.hub.URL+"/hive/api/v1/overview", r.client, ""); code != 401 {
+		t.Errorf("overview with client key: %d", code)
 	}
 	if code, _, _ := do(t, "POST", r.servers["alpha"].URL+"/v1/chat/completions", r.client, `{}`); code != 401 {
 		t.Errorf("worker with client key: %d", code)

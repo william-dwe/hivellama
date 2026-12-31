@@ -27,7 +27,7 @@ import (
 const usage = `usage:
   hive hub serve
   hive hub add-worker <name> | remove-worker <name>
-  hive hub client-key | admin-key
+  hive hub client-key | admin-key | viewer-key
   hive worker up|config [--hub http://<hub>:11600] [--name <name>]
        [--max-memory <GB>] [--max-disk <GB>] [--max-parallel <n>]
        [--keep-unused <10m|never>]
@@ -72,14 +72,17 @@ func run(ctx context.Context, args []string) error {
 			fmt.Printf("Key for %s, shown once:\n%s\n", args[2], key)
 		}
 		return err
-	case "hub client-key", "hub admin-key":
+	case "hub client-key", "hub admin-key", "hub viewer-key":
 		admin := server.NewAdmin(keys)
 		if err := admin.Init(); err != nil {
 			return err
 		}
 		get := admin.ClientKey
-		if args[1] == "admin-key" {
+		switch args[1] {
+		case "admin-key":
 			get = admin.AdminKey
+		case "viewer-key":
+			get = admin.ViewerKey
 		}
 		key, err := get()
 		if err == nil {
