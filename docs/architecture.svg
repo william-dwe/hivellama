@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 640" role="img" aria-labelledby="t d" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#231900">
+  <!-- Hand-written: edit this file directly. It has its own background, so it reads the same in light and dark. -->
+  <title id="t">Hivellama architecture</title>
+  <desc id="d">Tools send requests to the hub, directly or through 9router. The hub sends each prompt to a worker on one of your devices, and the worker passes it to Ollama on that device. Each worker checks in with the hub every 10 seconds. All of it stays inside your Tailscale network.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#231900"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#9a6700"/></marker>
+  </defs>
+
+  <rect x="1" y="1" width="1118" height="638" rx="18" fill="#fffdf8" stroke="#e0d3b0" stroke-width="2"/>
+
+  <!-- Tailscale boundary -->
+  <rect x="22" y="22" width="1076" height="544" rx="16" fill="#fff8e1" stroke="#9a6700" stroke-width="2" stroke-dasharray="9 7"/>
+  <text x="44" y="54" font-size="19" font-weight="bold" fill="#7a5200">Your Tailscale network</text>
+  <text x="44" y="78" font-size="15" fill="#5c4a1f">Tailscale encrypts the traffic between devices</text>
+
+  <!-- Tools -->
+  <g>
+    <rect x="44" y="196" width="230" height="104" rx="12" fill="#ffffff" stroke="#231900" stroke-width="2"/>
+    <text x="159" y="232" text-anchor="middle" font-size="19" font-weight="bold">Your tools</text>
+    <text x="159" y="259" text-anchor="middle" font-size="15">anything that speaks</text>
+    <text x="159" y="280" text-anchor="middle" font-size="15">the OpenAI API</text>
+  </g>
+  <g>
+    <rect x="44" y="386" width="230" height="74" rx="12" fill="#ffffff" stroke="#231900" stroke-width="2" stroke-dasharray="5 5"/>
+    <text x="159" y="417" text-anchor="middle" font-size="19" font-weight="bold">9router</text>
+    <text x="159" y="442" text-anchor="middle" font-size="15">optional</text>
+  </g>
+
+  <!-- Hub -->
+  <g>
+    <rect x="392" y="150" width="236" height="330" rx="14" fill="#f5b301" stroke="#231900" stroke-width="2"/>
+    <text x="510" y="190" text-anchor="middle" font-size="24" font-weight="bold">Hub</text>
+    <text x="510" y="216" text-anchor="middle" font-size="15">Linux, in Docker</text>
+    <g fill="#fffdf8">
+      <rect x="414" y="238" width="192" height="46" rx="8"/><rect x="414" y="294" width="192" height="46" rx="8"/>
+      <rect x="414" y="350" width="192" height="46" rx="8"/><rect x="414" y="406" width="192" height="46" rx="8"/>
+    </g>
+    <g text-anchor="middle"><text x="510" y="267">Keys</text><text x="510" y="323">Routing</text><text x="510" y="379">Failover</text><text x="510" y="435">Dashboard</text></g>
+  </g>
+
+  <!-- Mac -->
+  <g>
+    <rect x="808" y="104" width="268" height="204" rx="14" fill="#ffffff" stroke="#231900" stroke-width="2"/>
+    <text x="942" y="135" text-anchor="middle" font-size="19" font-weight="bold">Mac (Apple Silicon)</text>
+    <rect x="830" y="152" width="224" height="50" rx="8" fill="#f5b301"/>
+    <text x="942" y="183" text-anchor="middle">Worker, native</text>
+    <path d="M942 204v30" stroke="#231900" stroke-width="2.500" marker-end="url(#a)"/>
+    <rect x="830" y="238" width="224" height="54" rx="8" fill="#231900"/>
+    <text x="942" y="261" text-anchor="middle" fill="#ffffff">Ollama, native</text>
+    <text x="942" y="282" text-anchor="middle" font-size="15" fill="#ffe08a">127.0.0.1 only</text>
+  </g>
+  <!-- Linux -->
+  <g>
+    <rect x="808" y="336" width="268" height="204" rx="14" fill="#ffffff" stroke="#231900" stroke-width="2"/>
+    <text x="942" y="367" text-anchor="middle" font-size="19" font-weight="bold">Linux device</text>
+    <rect x="830" y="384" width="224" height="50" rx="8" fill="#f5b301"/>
+    <text x="942" y="415" text-anchor="middle">Worker, in Docker</text>
+    <path d="M942 436v30" stroke="#231900" stroke-width="2.500" marker-end="url(#a)"/>
+    <rect x="830" y="470" width="224" height="54" rx="8" fill="#231900"/>
+    <text x="942" y="493" text-anchor="middle" fill="#ffffff">Ollama, in Docker</text>
+    <text x="942" y="514" text-anchor="middle" font-size="15" fill="#ffe08a">127.0.0.1 only</text>
+  </g>
+
+  <!-- Requests -->
+  <g fill="none" stroke="#231900" stroke-width="3">
+    <path d="M276 248H388" marker-end="url(#a)"/>
+    <path d="M159 302v80" stroke-dasharray="7 6" marker-end="url(#a)"/>
+    <path d="M276 423H388" stroke-dasharray="7 6" marker-end="url(#a)"/>
+    <path d="M630 250C710 250 730 170 826 170" marker-end="url(#a)"/>
+    <path d="M630 340C710 340 730 402 826 402" marker-end="url(#a)"/>
+  </g>
+  <!-- Check-ins -->
+  <g fill="none" stroke="#9a6700" stroke-width="2.500" stroke-dasharray="3 6" stroke-linecap="round">
+    <path d="M828 190C750 190 730 278 634 278" marker-end="url(#b)"/>
+    <path d="M828 422C750 422 730 368 634 368" marker-end="url(#b)"/>
+  </g>
+  <text x="332" y="234" text-anchor="middle" font-size="15">requests</text>
+
+  <!-- Legend -->
+  <g font-size="16">
+    <path d="M44 603h52" stroke="#231900" stroke-width="3" marker-end="url(#a)"/>
+    <text x="108" y="609">Prompts: hub to worker, then to Ollama</text>
+    <path d="M560 603h-52" transform="translate(52 0)" stroke="#9a6700" stroke-width="2.500" stroke-dasharray="3 6" stroke-linecap="round" marker-end="url(#b)"/>
+    <text x="624" y="609">Check-in: worker to hub, every 10 seconds</text>
+  </g>
+</svg>
