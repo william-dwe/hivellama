@@ -26,6 +26,24 @@ type Report struct {
 
 	// FreeDiskUnknown says the 0 in FreeDiskBytes is a failed reading, not a full disk.
 	FreeDiskUnknown bool `json:"free_disk_unknown,omitempty"`
+
+	// MemoryUse is nil from an older worker, or one that cannot read it.
+	MemoryUse *MemoryUse `json:"memory_use,omitempty"`
+}
+
+// MemoryWindow is how far back a worker averages its memory use.
+const MemoryWindow = 5 * time.Minute
+
+// MemoryUse is the device's memory in use, by everything on it, averaged over
+// the last Seconds. That is less than MemoryWindow just after a start.
+type MemoryUse struct {
+	AveragePercent float64 `json:"average_percent"`
+	Seconds        int     `json:"seconds"`
+}
+
+// Valid is false for values that cannot be true: a running device uses some memory.
+func (m *MemoryUse) Valid() bool {
+	return m != nil && m.AveragePercent > 0 && m.AveragePercent <= 100 && m.Seconds >= 0
 }
 
 // Limits is how much a worker's owner is willing to share; 0 means no limit.

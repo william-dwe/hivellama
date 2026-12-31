@@ -27,15 +27,23 @@ function Share({ amount, what, bar, device, note }: Props) {
   )
 }
 
-// The limit is the largest single model accepted. Workers do not report how
-// much memory is in use, so nothing here may read as usage.
+function memoryNote(w: Worker) {
+  const use = w.memory_use
+  if (!use) return w.state === 'online' ? 'memory use not reported yet' : 'memory use not reported'
+  const minutes = Math.floor(use.seconds / 60)
+  const window = minutes >= 5 ? '5 min' : minutes ? `${minutes} min so far` : 'under 1 min so far'
+  return `${Math.max(1, Math.round(use.average_percent))}% used on average (${window})${w.state === 'online' ? '' : ' when last reported'}`
+}
+
+// The bar is the largest single model accepted, not what is in use: that is
+// only in the note.
 export function Memory({ w }: { w: Worker }) {
   const limit = w.limits?.max_memory_bytes
   const total = w.ram_bytes
   return (
     <Share amount={limit ? gb(limit) : limit === 0 ? 'No limit' : 'Not reported'} what="largest model accepted"
       bar={limit && total ? { value: limit, max: total, label: 'Largest model accepted, as a share of device memory' } : undefined}
-      device={total ? `${gb(total)} total on device` : 'total not reported'} />
+      device={total ? `${gb(total)} total on device` : 'total not reported'} note={memoryNote(w)} />
   )
 }
 

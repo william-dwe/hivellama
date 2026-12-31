@@ -44,9 +44,14 @@ func (u *HubUsecaseImpl) Overview() (entity.Overview, error) {
 			o.Workers = append(o.Workers, entity.WorkerView{Name: name, State: entity.WorkerNeverSeen})
 			continue
 		}
+		use := w.MemoryUse
+		if !use.Valid() {
+			use = nil
+		}
 		o.Workers = append(o.Workers, entity.WorkerView{Name: name, State: state(w, now), WorkerDetails: &entity.WorkerDetails{
 			LastSeen: w.LastSeen.UTC().Truncate(time.Second), Address: w.Address, OllamaVersion: w.OllamaVersion,
 			RAMBytes: w.RAMBytes, FreeDiskBytes: w.FreeDiskBytes, FreeDiskUnknown: w.FreeDiskUnknown, Limits: w.Limits,
+			MemoryUse: use,
 			Installed: append([]entity.InstalledModel{}, w.Installed...), Loaded: append([]string{}, w.Loaded...),
 		}})
 	}

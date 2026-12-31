@@ -95,6 +95,7 @@ func (u route) Send(ctx context.Context, base, path, key string, body []byte) (*
 type host struct {
 	exposure    string
 	diskUnknown bool
+	memoryUsed  uint64 // 0: cannot be read
 }
 
 func (host) RAMBytes() uint64 { return 48e9 }
@@ -103,6 +104,9 @@ func (h *host) FreeDiskBytes() (uint64, bool) {
 		return 0, false
 	}
 	return 100e9, true
+}
+func (h *host) MemoryUsedBytes(context.Context) (uint64, bool) {
+	return h.memoryUsed, h.memoryUsed > 0
 }
 func (h *host) Exposure(context.Context, string) string { return h.exposure }
 

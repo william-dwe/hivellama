@@ -57,6 +57,8 @@ type WorkerDetails struct {
 	Loaded        []string         `json:"loaded"`
 
 	FreeDiskUnknown bool `json:"free_disk_unknown,omitempty"`
+
+	MemoryUse *MemoryUse `json:"memory_use,omitempty"`
 }
 
 type ModelView struct {
