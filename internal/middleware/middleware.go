@@ -23,7 +23,9 @@ func Log(next http.Handler) http.Handler {
 		next.ServeHTTP(rec, req)
 		// Workers and dashboards poll these every few seconds.
 		polled := req.URL.Path == "/hive/checkin" || req.URL.Path == "/hive/api/v1/overview"
-		if !polled || rec.status != http.StatusOK {
+		// A device waiting to be approved asks just as often.
+		waiting := req.URL.Path == "/hive/join/poll" && rec.status == http.StatusAccepted
+		if !waiting && (!polled || rec.status != http.StatusOK) {
 			slog.Info("request", "method", req.Method, "path", req.URL.Path, "status", rec.status, "ms", time.Since(start).Milliseconds())
 		}
 	})

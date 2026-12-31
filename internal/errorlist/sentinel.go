@@ -25,6 +25,7 @@ var (
 	ErrKeyExists        = errors.New("a key with that name already exists")
 	ErrUnknownKey       = errors.New("unknown key")
 	ErrInvalidKeyName   = errors.New("key name must be lowercase letters, digits and dashes")
+	ErrUnknownJoin      = errors.New("no such request; it was rejected, used or has expired")
 	ErrInvalidAdapter   = errors.New("invalid adapter")
 	ErrInvalidAccess    = errors.New("permission must be inference or viewer, and the built-in keys keep theirs")
 	ErrInvalidSettings  = errors.New("a sign-in lasts 1 to 720 hours and usage is kept 1 to 90 days")

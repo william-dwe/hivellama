@@ -84,6 +84,7 @@ var apiErrors = []struct {
 	{errorlist.ErrInvalidAdapter, http.StatusBadRequest, "invalid_adapter"},
 	{errorlist.ErrInvalidAccess, http.StatusBadRequest, "invalid_access"},
 	{errorlist.ErrInvalidSettings, http.StatusBadRequest, "invalid_settings"},
+	{errorlist.ErrUnknownJoin, http.StatusNotFound, "unknown_join"},
 }
 
 func writeAPIError(w http.ResponseWriter, err error) {
@@ -391,6 +392,77 @@ func (h *AdminHandler) SaveSettings() http.HandlerFunc {
 func (h *AdminHandler) ClearUsage() http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {
 		if err := h.usage.Clear(); err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+// The two calls of a device that has no key yet. They require a JSON content
+// type, which a page on another site cannot send without the hub's leave.
+func joinRequest(w http.ResponseWriter, r *http.Request, v any) bool {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Header.Get("Content-Type") != "application/json" || decode(w, r, v) != nil {
+		writeAPIError(w, errorlist.ErrUnauthorized)
+		return false
+	}
+	return true
+}
+
+func (h *AdminHandler) RequestJoin(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !joinRequest(w, r, &in) {
+		return
+	}
+	j, token, err := h.manage.RequestJoin(in.Name, source(r))
+	if err != nil {
+		writeAPIError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"code": j.Code, "token": token,
+		"expires_in": int(entity.JoinLifetime.Seconds())})
+}
+
+// CollectJoin answers 202 until the request is approved.
+func (h *AdminHandler) CollectJoin(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token string `json:"token"`
+	}
+	if !joinRequest(w, r, &in) {
+		return
+	}
+	name, key, err := h.manage.CollectJoin(in.Token, source(r))
+	switch {
+	case err != nil:
+		writeAPIError(w, err)
+	case key == "":
+		writeJSON(w, http.StatusAccepted, map[string]string{"state": "waiting"})
+	default:
+		writeJSON(w, http.StatusOK, newKey{name, key})
+	}
+}
+
+func (h *AdminHandler) Join() http.HandlerFunc {
+	return h.admin(func(w http.ResponseWriter, r *http.Request) {
+		j, err := h.manage.Join(r.PathValue("code"))
+		if err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, j)
+	})
+}
+
+func (h *AdminHandler) ApproveJoin() http.HandlerFunc { return h.decide(h.manage.ApproveJoin) }
+
+func (h *AdminHandler) RejectJoin() http.HandlerFunc { return h.decide(h.manage.RejectJoin) }
+
+func (h *AdminHandler) decide(do func(code, source string) error) http.HandlerFunc {
+	return h.admin(func(w http.ResponseWriter, r *http.Request) {
+		if err := do(r.PathValue("code"), source(r)); err != nil {
 			writeAPIError(w, err)
 			return
 		}

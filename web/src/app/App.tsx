@@ -3,6 +3,7 @@ import { Adapters } from '../features/adapters/Adapters'
 import { ApiError, call, type Model, type ModelSpec, type ModelType, type NewKey, type Overview, type Session, type Usage as UsageData } from '../shared/api/api'
 import { ask, ConfirmHost } from '../shared/ui/confirm'
 import { Dialog } from '../shared/ui/Dialog'
+import { Approve } from '../features/workers/Approve'
 import { Endpoint } from '../features/keys/Endpoint'
 import { deletes, TYPES } from '../features/models/types'
 import { Icon, type IconName } from '../shared/ui/icons'
@@ -23,6 +24,7 @@ const canonical = (name: string) => (name.slice(name.lastIndexOf('/') + 1).inclu
 const PAGES = {
   endpoint: { title: 'Endpoint & Keys', about: 'Where to send requests, and who may', icon: 'link' },
   workers: { title: 'Hive Workers', about: 'Devices that run models for this hub', icon: 'bee' },
+  approve: { title: 'Approve a worker', about: 'Let a waiting device join', icon: 'key' },
   models: { title: 'Models', about: 'What to serve, and on which workers', icon: 'models' },
   adapters: { title: 'Adapters', about: 'Combos and the vision adapter', icon: 'adapters' },
   usage: { title: 'Usage', about: 'Requests, tokens and speed', icon: 'usage' },
@@ -210,9 +212,9 @@ export function App() {
           </div>
         </div>
         <nav aria-label="Main">
-          {(Object.keys(PAGES) as Page[]).map(p => (
+          {(Object.keys(PAGES) as Page[]).filter(p => p !== 'approve').map(p => (
             <div key={p} className="nav-group">
-              <a className="nav" href={`#/${p}`} aria-current={p === page ? 'page' : undefined}>
+              <a className="nav" href={`#/${p}`} aria-current={p === (page === 'approve' ? 'workers' : page) ? 'page' : undefined}>
                 <Icon name={PAGES[p].icon} />{PAGES[p].title}
                 {p === 'models' && <span className="chevron"><Icon name="chevron" /></span>}
               </a>
@@ -257,6 +259,7 @@ export function App() {
               <Settings version={data.version} passwordSet={session.password_set} run={run}
                 onPasswordSet={() => void loadSession()} onTheme={changeTheme} />
             )}
+            {page === 'approve' && <Approve code={sub} run={run} />}
             {page === 'workers' && <Workers workers={data.workers} onAdd={addWorker} onRotate={rotate} onRevoke={revoke} />}
             {page === 'models' && (
               <>
@@ -290,7 +293,8 @@ export function App() {
             <h3>Key for {newKey.name}</h3>
             <p>It is shown only this once.</p>
             <code className="key">{newKey.key}</code>
-            <p className="muted">On that device, clone the repository, run <code>./hive</code> and choose “Worker”.</p>
+            <p className="muted">On that device, in a clone of the repository, run this and paste the key when asked:</p>
+            <code className="key">./hive worker up --hub {location.origin} --name {newKey.name}</code>
             <div className="buttons">
               <button type="button" className="btn primary" onClick={() => setNewKey(null)}>I have copied it</button>
             </div>

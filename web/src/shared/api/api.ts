@@ -45,6 +45,8 @@ export type Overview = {
   models: Model[]
 }
 
+// A device waiting to become a worker.
+export type Join = { code: string; name: string; address: string; expires_at: string; replaces: boolean; approved: boolean }
 export type NewKey = { name: string; key: string }
 export type Session = { signed_in: boolean; password_set: boolean }
 export type Access = 'inference' | 'viewer'

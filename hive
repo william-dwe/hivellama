@@ -24,33 +24,48 @@ worker_compose() {
   compose "${files[@]}" "$@"
 }
 
+. scripts/join.sh
+
 # The hub address is private, so it lives in worker.env (ignored by git).
 mac_worker_up() {
-  local conf=worker.env bin=bin/hive-worker key
+  local conf=worker.env bin=bin/hive-worker status
   local keyfile="${HIVE_HOME:-$HOME/.config/hivellama}/worker.key"
+  HIVE_HUB=${HIVE_HUB:-} HIVE_NAME=${HIVE_NAME:-}
   # shellcheck disable=SC1090
   [ -f "$conf" ] && . "./$conf"
-  if [ -z "${HIVE_HUB:-}" ] || [ -z "${HIVE_NAME:-}" ]; then
-    read -rp "Hub URL (http://<hub>:11600): " HIVE_HUB
-    read -rp "Worker name: " HIVE_NAME
-    printf 'HIVE_HUB=%q\nHIVE_NAME=%q\n' "$HIVE_HUB" "$HIVE_NAME" > "$conf"
-  fi
+  take_flags "$@"
+  [ -x "$bin" ] || [ "$(uname -m)" = arm64 ] || die "the Mac worker needs Apple Silicon"
   if ts serve status --json 2>/dev/null | grep -Eq '(localhost|127\.0\.0\.1):11501'; then
     die "a Tailscale Serve rule exposes Ollama's port 11501: remove it first"
   fi
+  resolve_worker
+  save_worker
+  ensure_key "$keyfile"
   if [ ! -x "$bin" ]; then
-    [ "$(uname -m)" = arm64 ] || die "the Mac worker needs Apple Silicon"
-    if [ -s "$keyfile" ]; then key=$(cat "$keyfile")
-    else read -rsp "Key for $HIVE_NAME: " key; echo; fi
     mkdir -p bin
-    # The key goes to curl on stdin so it does not show in the process list.
-    printf 'user = "%s:%s"\n' "$HIVE_NAME" "$key" |
-      curl -fsS -K - -o "$bin.tmp" "${HIVE_HUB%/}/hive/download/darwin-arm64" ||
-      die "download failed: check $conf and the key"
+    status=$(printf 'user = "%s:%s"\n' "$HIVE_NAME" "$(cat "$keyfile")" |
+      curl -s -K - -o "$bin.tmp" -w '%{http_code}' "$HIVE_HUB/hive/download/darwin-arm64") || status=000
+    [ "$status" = 200 ] || { rm -f "$bin.tmp"; die "download from $HIVE_HUB failed (HTTP $status)"; }
     chmod +x "$bin.tmp" && mv "$bin.tmp" "$bin"
-    (umask 077; mkdir -p "$(dirname "$keyfile")" && printf '%s\n' "$key" > "$keyfile")
   fi
-  exec "$bin" worker up --hub "$HIVE_HUB" --name "$HIVE_NAME" "$@"
+  exec "$bin" worker up --hub "$HIVE_HUB" --name "$HIVE_NAME" ${REST[@]+"${REST[@]}"}
+}
+
+# The Linux worker keeps its settings in data/worker, which its container reads.
+linux_worker_config() {
+  local saved=data/worker/worker.json hub name
+  HIVE_HUB=${HIVE_HUB:-} HIVE_NAME=${HIVE_NAME:-}
+  # shellcheck disable=SC1091
+  [ -f worker.env ] && . ./worker.env
+  if [ -f "$saved" ]; then
+    hub=$(sed -n 's/.*"hub": *"\([^"]*\)".*/\1/p' "$saved")
+    name=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' "$saved")
+    HIVE_HUB=${hub:-$HIVE_HUB} HIVE_NAME=${name:-$HIVE_NAME}
+  fi
+  take_flags "$@"
+  resolve_worker
+  save_worker
+  ensure_key data/worker/worker.key
 }
 
 case "${1:-}" in
@@ -67,7 +82,7 @@ case "${1:-}" in
       add-worker)
         compose exec -T hub /hive "${@:1}"
         url="http://$(compose port hub 11600)"
-        printf '\nOn a Mac:\n  git clone https://github.com/william-dwe/hivellama && cd hivellama\n  ./hive worker up   # hub URL %s, name %s, and the key above\n' "$url" "$3"
+        printf '\nOn the device:\n  git clone https://github.com/william-dwe/hivellama && cd hivellama\n  ./hive worker up --hub %s --name %s   # then paste the key above\n' "$url" "$3"
         ;;
       remove-worker|client-key|admin-key|viewer-key)
         compose exec -T hub /hive "${@:1}" ;;
@@ -85,9 +100,10 @@ case "${1:-}" in
         if ts serve status --json 2>/dev/null | grep -Eq '(localhost|127\.0\.0\.1):11501'; then
           die "a Tailscale Serve rule exposes Ollama's port 11501: remove it first"
         fi
+        linux_worker_config "${@:3}"
         worker_compose build worker
-        # Saves the settings, asking for the key the first time.
-        worker_compose run --rm --no-deps worker worker config "${@:3}"
+        # Saves the settings.
+        worker_compose run --rm --no-deps worker worker config --hub "$HIVE_HUB" --name "$HIVE_NAME" ${REST[@]+"${REST[@]}"}
         worker_compose up -d
         ;;
       down) worker_compose down ;;

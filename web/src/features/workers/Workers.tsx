@@ -29,6 +29,9 @@ export function Workers({ workers, onAdd, onRotate, onRevoke }: Props) {
           <button className="btn primary"><Icon name="plus" />Add worker</button>
         </form>
       </div>
+      <p className="muted">
+        Or run <code>./hive worker up</code> on the device first and <a href="#/approve">approve its code</a>.
+      </p>
       <div className="table-wrap">
         <table>
           <thead>
