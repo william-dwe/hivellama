@@ -3,3 +3,5 @@ bin
 data
 config/hive.yaml
 *.key
+web/node_modules
+internal/handler/dashboard/dist

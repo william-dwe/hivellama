@@ -19,10 +19,15 @@ The sections below are the same steps as commands.
 ./hive hub up                             # prints the address it listens on
 ./hive hub add-worker personal-macbook    # prints that worker's key, once
 ./hive hub client-key                     # for 9router
-./hive hub admin-key                      # password for http://<hub>:11600/status
+./hive hub admin-key                      # for the dashboard, http://<hub>:11600/dashboard
+./hive hub viewer-key                     # read-only, for other tools' pages
 ```
 
-Assign models in `config/hive.yaml`.
+Assign models in the dashboard or in `config/hive.yaml`. The hub keeps its own list
+(`data/hub/models.yaml`), first copied from `hive.yaml`. Dashboard changes stay, restarts and
+rebuilds included, until the models in `hive.yaml` change: then that file replaces the whole list
+and the old one is kept as `models.yaml.bak`. Workers can be added and revoked in the dashboard.
+API: [docs/ADMIN.md](docs/ADMIN.md).
 
 ## Worker on a Mac (Apple Silicon)
 
@@ -59,7 +64,7 @@ You need Docker and Tailscale.
 | `--max-parallel <n>` | 2 | Requests at once; extra ones go to another worker or get 429 |
 | `--keep-unused <time>` | `10m` | How long an unassigned model stays on disk (`24h`, `0s`, `never`) |
 
-**Unused models are deleted.** Once `hive.yaml` no longer assigns a model to a worker, the
+**Unused models are deleted.** Once the hub no longer assigns a model to a worker, the
 worker removes it after `--keep-unused`. This applies to the Ollama that Hivellama runs; an
 Ollama of your own (`--ollama`) is never touched.
 
@@ -78,6 +83,17 @@ If you connected a device to 9router directly before, remove that provider.
   can't connect to it (seen on a host with UFW), so chat returns 503. Workers on other
   devices use a different path.
 - A Mac worker doesn't start by itself after a reboot.
-- The memory and disk check before a download needs `size_gb` in `config/hive.yaml`.
+- The memory and disk check before a download needs the model's `size_gb`.
 - Not yet tried with a real Ollama, on a real Mac, or with the Linux worker containers.
 
+
+## Development
+
+```bash
+go test ./...
+cd web && npm ci && npm run build   # builds the dashboard into the hub
+HIVE_HUB=http://<hub>:11600 npm run dev   # or work on it live against a running hub
+```
+
+Docker builds the dashboard itself. A plain `go build` without the npm step works, but has no
+dashboard.

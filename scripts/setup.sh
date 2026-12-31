@@ -135,7 +135,7 @@ set_model() {
   local file=config/hive.yaml line tmp
   [ -f "$file" ] || cp config/hive.example.yaml "$file"
   line="  $1: { type: $2, workers: [$3]${4:+, size_gb: $4} }"
-  tmp=$(mktemp) || return 1
+  tmp=$(mktemp "$file.XXXXXX") && cp -p "$file" "$tmp" || return 1
   MODEL="$1" LINE="$line" awk '
     index($0, "  " ENVIRON["MODEL"] ":") == 1 {
       rest = substr($0, length(ENVIRON["MODEL"]) + 4)
@@ -147,7 +147,7 @@ set_model() {
     END { if (!done) { print "models:"; print ENVIRON["LINE"] } }
   ' "$file" > "$tmp"
   case $? in
-    0) cat "$tmp" > "$file"; rm -f "$tmp" ;;
+    0) mv "$tmp" "$file" ;;
     3) rm -f "$tmp"; bad "$1 is written over several lines in $file: edit it by hand"; return 1 ;;
     *) rm -f "$tmp"; return 1 ;;
   esac
@@ -155,12 +155,16 @@ set_model() {
 
 hub_assign_model() {
   title "Choose a model for your workers"
+  note "You can also do this in the dashboard: http://$TSIP:11600/dashboard"
   if [ -n "$EXTERNAL" ]; then
-    note "This hub reads a config file kept elsewhere. Add a line like this to it:"
+    note "This hub reads a config file kept elsewhere. Add a line like this to it."
+    note "That change replaces the hub's model list, including changes made in the dashboard."
     echo '    qwen3:0.6b: { type: chat, workers: [my-macbook], size_gb: 0.6 }'
     pause
     return 0
   fi
+  bad "Changing config/hive.yaml replaces the hub's model list: changes made in the dashboard are lost."
+  yes_no "Edit config/hive.yaml anyway?" || return 0
   note "Model names are Ollama's, for example qwen3:0.6b or nomic-embed-text."
   ask "Model" '^[A-Za-z0-9][A-Za-z0-9._/:-]*$' qwen3:0.6b
   local model=$ANSWER types=(chat embedding systemone) type
@@ -181,9 +185,9 @@ hub_connect() {
   pause
 }
 
-hub_status() {
-  title "Status page"
-  echo "  Open http://$TSIP:11600/status ; the password is the admin key."
+hub_dashboard() {
+  title "Dashboard"
+  echo "  Open http://$TSIP:11600/dashboard and enter the admin key."
   yes_no "Show the admin key on this screen?" && hub_cmd admin-key
   pause
 }
@@ -208,12 +212,12 @@ hub_menu() {
       external) [ -n "$EXTERNAL" ] || { hub_start; pause; return; }
         note "Using the running hub in container $EXTERNAL, which something else manages." ;;
     esac
-    menu "Hub: what next?" "Add a worker" "Choose a model" "Connect 9router / a client" "Status page" "Back"
+    menu "Hub: what next?" "Add a worker" "Choose a model" "Connect 9router / a client" "Dashboard" "Back"
     case $CHOICE in
       0) hub_add_worker || pause ;;
       1) hub_assign_model || pause ;;
       2) hub_connect ;;
-      3) hub_status ;;
+      3) hub_dashboard ;;
       *) return ;;
     esac
   done

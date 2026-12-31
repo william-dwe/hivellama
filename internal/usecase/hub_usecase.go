@@ -19,22 +19,15 @@ import (
 	"github.com/william-dwe/hivellama/internal/repository"
 )
 
-type Status struct {
-	Workers  []entity.Worker
-	Models   []entity.Model
-	Warnings []string
-	Now      time.Time
-}
-
 type HubUsecase interface {
 	AuthClient(key string) error
-	AuthAdmin(key string) error
 	AuthWorker(name, key string) error
 	Checkin(key string, r entity.Report) (entity.CheckinReply, error)
 	Models() []entity.Model
 	// Route sends the request to a worker, failing over until one answers.
 	Route(ctx context.Context, path, model string, body []byte) (worker string, res *http.Response, done func(), err error)
-	Status() Status
+	// Overview is everything an admin page shows.
+	Overview() (entity.Overview, error)
 }
 
 type HubConfig struct {
@@ -76,10 +69,6 @@ func (u *HubUsecaseImpl) AuthClient(key string) error {
 	return u.auth(key, func(k repository.Keys) string { return k.Client })
 }
 
-func (u *HubUsecaseImpl) AuthAdmin(key string) error {
-	return u.auth(key, func(k repository.Keys) string { return k.Admin })
-}
-
 func (u *HubUsecaseImpl) AuthWorker(name, key string) error {
 	return u.auth(key, func(k repository.Keys) string { return k.Workers[name] })
 }
@@ -93,6 +82,14 @@ func (u *HubUsecaseImpl) Checkin(key string, r entity.Report) (entity.CheckinRep
 	if err != nil || !entity.IsTailnet(addr.Addr()) {
 		return reply, fmt.Errorf("%w: address must be a Tailscale ip:port", errorlist.ErrBadReport)
 	}
+	// A draining report carries only name and address: keep what was known.
+	if r.Draining {
+		if old, ok := u.worker(r.Name); ok {
+			addr := r.Address
+			r = old.Report
+			r.Address, r.Draining = addr, true
+		}
+	}
 	w := entity.Worker{Report: r, LastSeen: u.Now()}
 	u.Workers.Save(w)
 	reply.Models, reply.Keep = []entity.Assignment{}, []string{}
@@ -101,29 +98,40 @@ func (u *HubUsecaseImpl) Checkin(key string, r entity.Report) (entity.CheckinRep
 			continue
 		}
 		reply.Keep = append(reply.Keep, m.Name)
-		if u.misfit(m, w) == "" {
+		if u.misfit(m, w) == fits {
 			reply.Models = append(reply.Models, entity.Assignment{Name: m.Name, Type: m.Type, KeepLoaded: m.KeepLoaded})
 		}
 	}
 	return reply, nil
 }
 
-// misfit says why a model can't be assigned to a worker, or "". The size comes
+const fits = entity.AssignmentState("")
+
+// misfit says why a model can't be assigned to a worker, or fits. The size comes
 // from the installed copy, else from size_gb; with neither there is no check.
-func (u *HubUsecaseImpl) misfit(m entity.Model, w entity.Worker) string {
+func (u *HubUsecaseImpl) misfit(m entity.Model, w entity.Worker) entity.AssignmentState {
 	size, installed := w.InstalledSize(m.Name)
 	if !installed {
 		size = uint64(m.SizeGB * 1e9)
 	}
 	switch {
 	case size == 0:
-		return ""
+		return fits
 	case !entity.FitsMemory(size, w.RAMBytes) && w.RAMBytes > 0, !entity.FitsMemory(size, w.MaxMemoryBytes):
-		return fmt.Sprintf("%s needs more memory than %s shares", m.Name, w.Name)
+		return entity.AssignmentTooBigMemory
 	case !installed && (size > w.FreeDiskBytes || w.MaxDiskBytes > 0 && w.UsedDisk()+size > w.MaxDiskBytes):
-		return fmt.Sprintf("%s needs more disk than %s shares", m.Name, w.Name)
+		return entity.AssignmentTooBigDisk
 	}
-	return ""
+	return fits
+}
+
+func (u *HubUsecaseImpl) worker(name string) (entity.Worker, bool) {
+	for _, w := range u.Workers.List() {
+		if w.Name == name {
+			return w, true
+		}
+	}
+	return entity.Worker{}, false
 }
 
 func (u *HubUsecaseImpl) Models() []entity.Model {
@@ -211,18 +219,4 @@ func (u *HubUsecaseImpl) Route(ctx context.Context, path, model string, body []b
 		}
 	}
 	return "", nil, nil, errorlist.ErrNoWorker
-}
-
-func (u *HubUsecaseImpl) Status() Status {
-	s := Status{Workers: u.Workers.List(), Models: u.Config.Models(), Now: u.Now()}
-	for _, m := range s.Models {
-		for _, w := range s.Workers {
-			if slices.Contains(m.Workers, w.Name) {
-				if why := u.misfit(m, w); why != "" {
-					s.Warnings = append(s.Warnings, why)
-				}
-			}
-		}
-	}
-	return s
 }

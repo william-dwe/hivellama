@@ -1,0 +1,26 @@
+:root { color-scheme: light dark; --line: #d4d4d0; --muted: #62625e; --panel: #f4f4f1; }
+@media (prefers-color-scheme: dark) { :root { --line: #3d3d3a; --muted: #a8a8a3; --panel: #232322; } }
+[hidden] { display: none !important; }
+body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 70rem; padding: 0 1rem; }
+header { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap; }
+header button { margin-left: auto; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin-bottom: .75rem; }
+th, td { border-bottom: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+th { white-space: nowrap; }
+td { overflow-wrap: break-word; min-width: 4.5em; }
+td .muted, .state { white-space: nowrap; }
+.muted { color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0 1rem 1rem; margin: 1rem 0; }
+.model label { display: block; margin: .5rem 0; }
+input, select, button { font: inherit; }
+button { margin: 0 .25rem .25rem 0; }
+code { overflow-wrap: anywhere; user-select: all; }
+.error { border-left: 4px solid #d03b3b; padding: .25rem .75rem; }
+.notice { border-left: 4px solid #c98500; padding: .25rem .75rem; }
+/* State is always spelled out; the mark only helps the eye. */
+.state::before { content: "○ "; color: var(--muted); }
+.state.good::before { content: "● "; color: #0ca30c; }
+.state.busy::before { content: "◐ "; color: #2a78d6; }
+.state.warn::before { content: "▲ "; color: #c98500; }
+.state.bad::before { content: "✕ "; color: #d03b3b; }

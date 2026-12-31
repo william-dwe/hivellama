@@ -13,15 +13,25 @@ import (
 	"github.com/william-dwe/hivellama/internal/middleware"
 )
 
-// HubRoutes lists everything the hub answers; each handler checks a key.
-func HubRoutes(h *handler.HubHandler) http.Handler {
+// HubRoutes lists everything the hub answers; all but the dashboard's static
+// files check a key.
+func HubRoutes(h *handler.HubHandler, a *handler.AdminHandler) http.Handler {
 	mux := http.NewServeMux()
 	for path := range entity.Endpoints {
 		mux.HandleFunc("POST "+path, h.Inference)
 	}
 	mux.HandleFunc("GET /v1/models", h.Models)
 	mux.HandleFunc("POST /hive/checkin", h.Checkin)
-	mux.HandleFunc("GET /status", h.Status)
+	mux.Handle("GET /status", http.RedirectHandler("/dashboard", http.StatusFound))
+	mux.HandleFunc("GET /dashboard", a.Dashboard)
+	mux.HandleFunc("GET /dashboard/{file}", a.Dashboard)
+	const api = "/hive/api/v1"
+	mux.Handle("GET "+api+"/overview", a.Overview())
+	mux.Handle("POST "+api+"/workers", a.AddWorker())
+	mux.Handle("POST "+api+"/workers/{name}/key", a.RotateWorker())
+	mux.Handle("DELETE "+api+"/workers/{name}", a.RemoveWorker())
+	mux.Handle("PUT "+api+"/models", a.PutModel())
+	mux.Handle("DELETE "+api+"/models", a.DeleteModel())
 	mux.HandleFunc("GET /hive/download/{platform}", h.Download)
 	return middleware.Log(mux)
 }

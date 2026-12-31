@@ -1,0 +1,72 @@
+package entity
+
+import "time"
+
+// Version is the hub's, as reported to API consumers.
+const Version = "1.1.0"
+
+type WorkerState string
+
+const (
+	WorkerOnline    WorkerState = "online"
+	WorkerDraining  WorkerState = "draining"
+	WorkerOffline   WorkerState = "offline"
+	WorkerNeverSeen WorkerState = "never_seen"
+)
+
+type AssignmentState string
+
+const (
+	AssignmentLoaded        AssignmentState = "loaded"
+	AssignmentReady         AssignmentState = "ready"
+	AssignmentDownloading   AssignmentState = "downloading"
+	AssignmentFailed        AssignmentState = "failed"
+	AssignmentTooBigMemory  AssignmentState = "too_big_memory"
+	AssignmentTooBigDisk    AssignmentState = "too_big_disk"
+	AssignmentPending       AssignmentState = "pending"
+	AssignmentWorkerOffline AssignmentState = "worker_offline"
+)
+
+// Overview is the reply of GET /hive/api/v1/overview; see docs/ADMIN.md.
+type Overview struct {
+	Version  string `json:"version"`
+	Revision string `json:"revision"`
+	// DiffersFromFile means the next change to hive.yaml will discard something.
+	DiffersFromFile bool         `json:"differs_from_file"`
+	Workers         []WorkerView `json:"workers"`
+	Models          []ModelView  `json:"models"`
+}
+
+type WorkerView struct {
+	Name  string      `json:"name"`
+	State WorkerState `json:"state"`
+	*WorkerDetails
+}
+
+// WorkerDetails is left out for a worker that has never checked in.
+type WorkerDetails struct {
+	LastSeen      time.Time        `json:"last_seen"`
+	Address       string           `json:"address"`
+	OllamaVersion string           `json:"ollama_version"`
+	RAMBytes      uint64           `json:"ram_bytes"`
+	FreeDiskBytes uint64           `json:"free_disk_bytes"`
+	Limits        Limits           `json:"limits"`
+	Installed     []InstalledModel `json:"installed"`
+	Loaded        []string         `json:"loaded"`
+}
+
+type ModelView struct {
+	Name        string           `json:"name"`
+	Type        ModelType        `json:"type"`
+	KeepLoaded  bool             `json:"keep_loaded"`
+	SizeGB      float64          `json:"size_gb"`
+	Workers     []string         `json:"workers"`
+	Available   bool             `json:"available"`
+	Assignments []AssignmentView `json:"assignments"`
+}
+
+type AssignmentView struct {
+	Worker string          `json:"worker"`
+	State  AssignmentState `json:"state"`
+	Detail string          `json:"detail"`
+}

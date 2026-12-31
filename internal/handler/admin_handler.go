@@ -1,0 +1,212 @@
+package handler
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+
+	"github.com/william-dwe/hivellama/internal/entity"
+	"github.com/william-dwe/hivellama/internal/errorlist"
+	"github.com/william-dwe/hivellama/internal/usecase"
+)
+
+// AdminHandler serves the admin API and the dashboard that uses it.
+type AdminHandler struct {
+	hub    usecase.HubUsecase
+	manage usecase.ManageUsecase
+}
+
+func NewAdminHandler(h usecase.HubUsecase, m usecase.ManageUsecase) *AdminHandler {
+	return &AdminHandler{hub: h, manage: m}
+}
+
+// The page is built from web/ into dashboard/dist. A build without it still
+// compiles, and says so when the dashboard is opened.
+//
+//go:embed all:dashboard
+var dashboard embed.FS
+
+const notBuilt = "The dashboard is not part of this build. Run `npm ci && npm run build` in web/, then build again."
+
+// Dashboard serves the page and its files. They hold no data, so no key.
+func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("file")
+	if name == "" {
+		name = "index.html"
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-cache")
+	if _, err := fs.Stat(dashboard, "dashboard/dist/index.html"); err != nil && name == "index.html" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, notBuilt)
+		return
+	}
+	http.ServeFileFS(w, r, dashboard, "dashboard/dist/"+name)
+}
+
+func source(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+var apiErrors = []struct {
+	err    error
+	status int
+	code   string
+}{
+	{errorlist.ErrInvalidName, http.StatusBadRequest, "invalid_name"},
+	{errorlist.ErrInvalidModel, http.StatusBadRequest, "invalid_model"},
+	{errorlist.ErrUnauthorized, http.StatusUnauthorized, "unauthorized"},
+	{errorlist.ErrReadOnlyKey, http.StatusForbidden, "read_only_key"},
+	{errorlist.ErrUnknownWorker, http.StatusNotFound, "unknown_worker"},
+	{errorlist.ErrUnknownModel, http.StatusNotFound, "unknown_model"},
+	{errorlist.ErrWorkerExists, http.StatusConflict, "worker_exists"},
+	{errorlist.ErrStaleRevision, http.StatusPreconditionFailed, "stale_revision"},
+	{errorlist.ErrRevisionRequired, http.StatusPreconditionRequired, "revision_required"},
+	{errorlist.ErrTooManyAttempts, http.StatusTooManyRequests, "too_many_attempts"},
+}
+
+func writeAPIError(w http.ResponseWriter, err error) {
+	status, code, msg := http.StatusInternalServerError, "internal", "internal error"
+	for _, e := range apiErrors {
+		if errors.Is(err, e.err) {
+			status, code, msg = e.status, e.code, err.Error()
+			break
+		}
+	}
+	switch status {
+	case http.StatusInternalServerError:
+		slog.Error("admin API", "error", err)
+	case http.StatusTooManyRequests:
+		w.Header().Set("Retry-After", "60")
+	}
+	writeJSON(w, status, map[string]any{"error": map[string]string{"type": "hive_error", "code": code, "message": msg}})
+}
+
+// guard checks the key before next sees the request.
+func guard(check func(key, source string) error, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store") // replies can carry keys
+		if err := check(bearer(r), source(r)); err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (h *AdminHandler) Overview() http.HandlerFunc {
+	return guard(h.manage.AuthRead, func(w http.ResponseWriter, r *http.Request) {
+		o, err := h.hub.Overview()
+		if err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, o)
+	})
+}
+
+// decode reads exactly one JSON object with no fields it doesn't know.
+func decode(w http.ResponseWriter, r *http.Request, v any) error {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err != nil {
+		return err
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return errors.New("more than one JSON value")
+	}
+	return nil
+}
+
+func (h *AdminHandler) AddWorker() http.HandlerFunc {
+	return guard(h.manage.AuthWrite, func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Name string `json:"name"`
+		}
+		if decode(w, r, &in) != nil {
+			writeAPIError(w, errorlist.ErrInvalidName)
+			return
+		}
+		key, err := h.manage.AddWorker(in.Name, source(r))
+		if err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]string{"name": in.Name, "key": key})
+	})
+}
+
+func (h *AdminHandler) RotateWorker() http.HandlerFunc {
+	return guard(h.manage.AuthWrite, func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		key, err := h.manage.RotateWorker(name, source(r))
+		if err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"name": name, "key": key})
+	})
+}
+
+func (h *AdminHandler) RemoveWorker() http.HandlerFunc {
+	return guard(h.manage.AuthWrite, func(w http.ResponseWriter, r *http.Request) {
+		if err := h.manage.RemoveWorker(r.PathValue("name"), source(r)); err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+// ifMatch takes the revision bare or quoted like an ETag.
+func ifMatch(r *http.Request) string { return strings.Trim(r.Header.Get("If-Match"), `"`) }
+
+func (h *AdminHandler) PutModel() http.HandlerFunc {
+	return guard(h.manage.AuthWrite, func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Name       string           `json:"name"`
+			Type       entity.ModelType `json:"type"`
+			Workers    []string         `json:"workers"`
+			KeepLoaded bool             `json:"keep_loaded"`
+			SizeGB     float64          `json:"size_gb"`
+		}
+		if err := decode(w, r, &in); err != nil {
+			writeAPIError(w, errorlist.ErrInvalidModel)
+			return
+		}
+		rev, err := h.manage.PutModel(ifMatch(r), entity.Model{
+			Name: in.Name, Type: in.Type, Workers: in.Workers, KeepLoaded: in.KeepLoaded, SizeGB: in.SizeGB,
+		}, source(r))
+		if err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"revision": rev})
+	})
+}
+
+func (h *AdminHandler) DeleteModel() http.HandlerFunc {
+	return guard(h.manage.AuthWrite, func(w http.ResponseWriter, r *http.Request) {
+		if _, err := h.manage.DeleteModel(ifMatch(r), r.URL.Query().Get("name"), source(r)); err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}

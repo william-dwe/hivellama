@@ -1,7 +1,10 @@
 // Package entity holds shared types and what they can answer about themselves.
 package entity
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 type ModelType string
 
@@ -30,6 +33,14 @@ type Model struct {
 	KeepLoaded bool
 	// SizeGB is optional; it lets the hub check fit before any download.
 	SizeGB float64
+}
+
+var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:-]{0,199}$`)
+
+// ValidModelName accepts Ollama's names, such as "hf.co/org/model:Q4".
+func ValidModelName(name string) bool {
+	return modelName.MatchString(name) && !strings.Contains(name, "//") &&
+		!strings.HasSuffix(name, "/") && !strings.HasSuffix(name, ":")
 }
 
 // CanonicalName adds Ollama's implicit ":latest" tag.

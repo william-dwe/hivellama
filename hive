@@ -69,9 +69,9 @@ case "${1:-}" in
         url="http://$(compose port hub 11600)"
         printf '\nOn a Mac:\n  git clone https://github.com/william-dwe/hivellama && cd hivellama\n  ./hive worker up   # hub URL %s, name %s, and the key above\n' "$url" "$3"
         ;;
-      remove-worker|client-key|admin-key)
+      remove-worker|client-key|admin-key|viewer-key)
         compose exec -T hub /hive "${@:1}" ;;
-      *) die "usage: ./hive hub up|down|logs|add-worker <name>|remove-worker <name>|client-key|admin-key" ;;
+      *) die "usage: ./hive hub up|down|logs|add-worker <name>|remove-worker <name>|client-key|admin-key|viewer-key" ;;
     esac
     ;;
   worker)

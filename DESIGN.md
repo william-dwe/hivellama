@@ -40,7 +40,8 @@ Each request runs on one device. Splitting one model across devices is out of sc
 
 ## Configuration
 
-One file on the hub, `hive.yaml`:
+`hive.yaml`, in git, seeds the hub's own list, which the [admin API](docs/ADMIN.md) changes.
+When the models in `hive.yaml` change, they replace that list:
 
 ```yaml
 models:
@@ -81,17 +82,18 @@ Cross-model and cloud fallback stay in 9router combos (chat only).
 ## Security rules
 
 1. Every hub and worker endpoint requires a key, check-in included.
-2. Three kinds of key:
+2. Four kinds of key:
    - **client** (9router and other tools): inference and model listing
    - **worker**, one per device: check-in, and hub-to-worker requests; revocable alone
-   - **admin**: status page and worker management
+   - **admin**: dashboard and admin API: workers and models
+   - **viewer**: the admin API's read-only overview, nothing else
 3. Hub and worker listen only on the tailnet (the hub also on its Docker network).
    Never `0.0.0.0` or a LAN address. With no tailnet address, they refuse to start.
 4. Ollama stays on `127.0.0.1`. The worker refuses to start if Ollama is reachable on
    any other address.
 5. The worker forwards only the three inference endpoints. Ollama's pull, delete and
    create APIs are never exposed.
-6. Only `hive.yaml` triggers downloads. A request for an unknown model returns 404.
+6. Only the model list (`hive.yaml` and the admin key) triggers downloads. A request for an unknown model returns 404.
 7. A worker deletes a model 10 minutes after the hub stops assigning it to that worker
    (`--keep-unused`), and only from an Ollama that Hivellama runs for itself.
 8. No telemetry.
@@ -116,7 +118,7 @@ Add one OpenAI-compatible provider: the hub's URL ending in `/v1`, with the clie
 ## Version 1 scope
 
 In: macOS (Apple Silicon) and Linux, check-in, manual assignment, model download, the
-three request types, failover, per-device keys, read-only status page.
+three request types, failover, per-device keys, dashboard and admin API.
 
 Out: automatic placement, rerank, Windows, Android, Grafana panels.
 

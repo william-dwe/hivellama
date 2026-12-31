@@ -4,3 +4,6 @@
 *.key
 .env
 worker.env
+web/node_modules/
+/internal/handler/dashboard/dist/*
+!/internal/handler/dashboard/dist/.gitkeep
