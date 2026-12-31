@@ -125,6 +125,7 @@ func half(w http.ResponseWriter) {
 }
 
 func TestFetchShowsProgress(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		width int
 		sized bool
@@ -171,6 +172,7 @@ func TestFetchShowsProgress(t *testing.T) {
 }
 
 func TestFetchFailsClearly(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		serve http.HandlerFunc
 		want  []string
@@ -237,8 +239,21 @@ func TestFetchFailsWhenCurlIsKilled(t *testing.T) {
 	}).failed(t)
 }
 
+// A limit on file size stands in for a full disk. With 0, curl cannot write its
+// error either.
+func TestFetchFailsOnAFullDisk(t *testing.T) {
+	t.Parallel()
+	for _, limit := range []string{"trap '' XFSZ; ulimit -f 0", "trap '' XFSZ; ulimit -f 900", "ulimit -f 900"} {
+		t.Run(limit, func(t *testing.T) {
+			t.Parallel()
+			fetchWith(t, limit, 80, func(w http.ResponseWriter, _ *http.Request) { w.Write(program) }, nil).failed(t)
+		})
+	}
+}
+
 // Whatever curl does, only a whole reply with status 200 is a success.
 func TestFetchNeedsProofOfSuccess(t *testing.T) {
+	t.Parallel()
 	const ok = `printf 'HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n' > "$head"; `
 	for name, c := range map[string]struct {
 		curl string
@@ -310,6 +325,7 @@ func TestFetchSurvivesAPause(t *testing.T) {
 }
 
 func TestProgressCannotChangeTheOutcome(t *testing.T) {
+	t.Parallel()
 	for _, broken := range []string{
 		`bytes() { return 1; }`,
 		`bytes() { echo $((1 / 0)); }`,
@@ -318,11 +334,15 @@ func TestProgressCannotChangeTheOutcome(t *testing.T) {
 		`sleep() { kill -9 $BASHPID; }`,
 		`columns() { return 1; }`,
 		`show_progress() { exit 7; }`,
-		`show_progress() { while :; do :; done; }`,
+		`show_progress() { exec sleep 1000; }`,
 	} {
 		t.Run(broken, func(t *testing.T) {
 			t.Parallel()
-			f := fetchWith(t, broken, 80, slowly(true), nil)
+			f := fetchWith(t, broken, 80, func(w http.ResponseWriter, _ *http.Request) {
+				half(w)
+				time.Sleep(1500 * time.Millisecond) // long enough to draw
+				w.Write(program[len(program)/2:])
+			}, nil)
 			b, _ := os.ReadFile(filepath.Join(f.dir, "hive-worker"))
 			if f.err != nil || !bytes.Equal(b, program) || len(f.left()) != 1 || !strings.HasSuffix(f.out, "finished\n") {
 				t.Errorf("%v, %d bytes, left %v: %q", f.err, len(b), f.left(), f.out)
