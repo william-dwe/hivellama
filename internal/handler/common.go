@@ -47,7 +47,7 @@ func writeError(w http.ResponseWriter, err error) int {
 		status = http.StatusRequestEntityTooLarge
 	}
 	msg := err.Error()
-	if status == http.StatusBadGateway {
+	if status == http.StatusBadGateway && !errors.Is(err, errorlist.ErrWorkersFailed) {
 		msg = "upstream request failed" // don't leak internal addresses
 	}
 	writeJSON(w, status, map[string]any{"error": map[string]string{"message": msg, "type": "hive_error"}})

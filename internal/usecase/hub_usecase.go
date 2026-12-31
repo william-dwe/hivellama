@@ -39,6 +39,8 @@ type HubConfig struct {
 	Workers  repository.WorkerRepository
 	Upstream repository.UpstreamRepository
 	Adapters file_repository.AdapterRepository // nil: no combos or vision adapter
+	Routing  file_repository.RoutingRepository // nil: every model uses the default
+	Hold     time.Duration                     // 0: holdLimit
 	Now      func() time.Time
 }
 
@@ -46,7 +48,10 @@ type HubConfig struct {
 type Routed struct {
 	Model, Worker string
 	Response      *http.Response
-	Done          func()
+	// Since is when this reply began to be made, where the hub held it back or
+	// tried other workers first; else zero.
+	Since time.Time
+	Done  func()
 }
 
 type knownModel struct {
@@ -61,13 +66,18 @@ type HubUsecaseImpl struct {
 	inFlight map[string]int
 	turns    map[string]int // round-robin position per combo
 	known    map[string]knownModel
+
+	workerTurns  map[string]int // round-robin position per model
+	routingError string         // the last one logged
 }
 
 func NewHubUsecase(c HubConfig) *HubUsecaseImpl {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &HubUsecaseImpl{HubConfig: c, inFlight: map[string]int{}, turns: map[string]int{}, known: map[string]knownModel{}}
+	u := &HubUsecaseImpl{HubConfig: c, inFlight: map[string]int{}, turns: map[string]int{}, known: map[string]knownModel{}, workerTurns: map[string]int{}}
+	u.routing() // logs a damaged file at start
+	return u
 }
 
 // SameKey compares in constant time; an empty stored key never matches.
@@ -253,7 +263,8 @@ func (u *HubUsecaseImpl) Route(ctx context.Context, path, model string, body []b
 	return Routed{}, failed
 }
 
-// send tries one model on every worker that has it.
+// send tries one model on every worker that has it: as its routing setting says,
+// or by default the loaded and least busy first.
 func (u *HubUsecaseImpl) send(ctx context.Context, path, model string, body []byte) (Routed, error) {
 	m, err := u.find(path, model)
 	if err != nil {
@@ -264,6 +275,10 @@ func (u *HubUsecaseImpl) send(ctx context.Context, path, model string, body []by
 		return Routed{}, err
 	}
 	candidates := u.candidates(m)
+	settings, _ := u.routing()
+	if s, ok := settings[entity.CanonicalName(m.Name)]; ok {
+		return u.sendInOrder(ctx, path, m.Name, keys, u.arrange(m.Name, s, candidates), body)
+	}
 	for i, w := range candidates {
 		u.add(w.Name, 1)
 		res, err := u.Upstream.Send(ctx, "http://"+w.Address, path, keys.Workers[w.Name], body)

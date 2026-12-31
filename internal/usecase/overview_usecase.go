@@ -30,6 +30,8 @@ func (u *HubUsecaseImpl) Overview() (entity.Overview, error) {
 		Version: entity.Version, Revision: revision(models), DiffersFromFile: u.Config.DiffersFromSeed(models),
 		Workers: []entity.WorkerView{}, Models: []entity.ModelView{},
 	}
+	settings, damaged := u.routing()
+	o.RoutingDamaged = damaged
 	now := u.Now()
 	seen := map[string]entity.Worker{}
 	for _, w := range u.Workers.List() {
@@ -53,6 +55,9 @@ func (u *HubUsecaseImpl) Overview() (entity.Overview, error) {
 			Name: m.Name, Type: m.Type, KeepLoaded: m.KeepLoaded, SizeGB: m.SizeGB,
 			Workers: append([]string{}, m.Workers...), Available: len(u.candidates(m)) > 0,
 			Assignments: []entity.AssignmentView{},
+		}
+		if s, ok := settings[entity.CanonicalName(m.Name)]; ok {
+			v.Routing = &entity.Routing{Mode: s.Mode, Workers: append([]string{}, s.Workers...)}
 		}
 		for _, name := range m.Workers {
 			a := entity.AssignmentView{Worker: name, State: entity.AssignmentWorkerOffline}

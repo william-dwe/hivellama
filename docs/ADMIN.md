@@ -48,11 +48,11 @@ Errors use the hub's existing shape, plus a stable `code`:
 
 | Status | `code` |
 |---|---|
-| 400 | `invalid_name`, `invalid_model` |
+| 400 | `invalid_name`, `invalid_model`, `invalid_routing` |
 | 401 | `unauthorized` |
 | 403 | `read_only_key` |
 | 404 | `unknown_worker`, `unknown_model` |
-| 409 | `worker_exists` |
+| 409 | `worker_exists`, `routing_damaged` |
 | 412 | `stale_revision` |
 | 428 | `revision_required` |
 | 429 | `too_many_attempts` |
@@ -71,6 +71,7 @@ Everything a page needs, in one call. Poll every 5 seconds.
   "version": "1.1.0",
   "revision": "9f2c1a",
   "differs_from_file": false,
+  "routing_damaged": false,
   "workers": [{
     "name": "second-laptop",
     "state": "online",
@@ -90,7 +91,8 @@ Everything a page needs, in one call. Poll every 5 seconds.
     "size_gb": 0.6,
     "workers": ["second-laptop"],
     "available": true,
-    "assignments": [{ "worker": "second-laptop", "state": "loaded", "detail": "" }]
+    "assignments": [{ "worker": "second-laptop", "state": "loaded", "detail": "" }],
+    "routing": { "mode": "fallback", "workers": ["second-laptop"] }
   }]
 }
 ```
@@ -105,6 +107,8 @@ Everything a page needs, in one call. Poll every 5 seconds.
 - `available` means an online worker can serve the model now.
 - `differs_from_file` is true when the list differs from `hive.yaml` as last applied, so the
   next change to that file discards something.
+- `routing` is the saved setting, or `null` while the model uses the default; see Routing.
+  `routing_damaged` is true when the hub cannot read the saved settings, so none apply.
 - Byte fields are bytes. `size_gb` is the value from the config, 0 when unset.
 - `revision` changes when the model assignments change.
 
@@ -141,6 +145,53 @@ Fields left out are empty, and unknown fields are refused (`invalid_model`). Wor
 (404 `unknown_worker`).
 After a `DELETE`, read the new revision from `/overview`. Unassigning a model makes the worker delete it after `--keep-unused`,
 and the page must say so before confirming.
+
+### Routing
+
+Which worker gets a request for a model that several workers have.
+
+| Call | Body | Reply |
+|---|---|---|
+| `PUT /models/routing` | the setting, below | 204 |
+| `DELETE /models/routing?name=qwen3%3A0.6b` | none | 204; the model is back to the default |
+
+```json
+{ "name": "qwen3:0.6b", "mode": "fallback", "workers": ["office-mac", "second-laptop"] }
+```
+
+Read it from `routing` in `GET /overview`. The last save wins: `If-Match` is not used, and
+`revision` does not change.
+
+- `mode`: `fallback` starts with the first worker in the order. `round_robin` starts with the
+  next one each time. Both then try the others in turn. The turn starts over when the hub restarts.
+- `workers`: the order. It may be empty or leave workers out: those go last, by name. A worker
+  that is listed but offline, revoked, unassigned or without the model is skipped. Every name
+  must be a worker that exists when saving (404 `unknown_worker`). A saved order may later name
+  a revoked one, so leave that out when saving again.
+- An unknown mode or field, or a worker listed twice, is `invalid_routing`. Saving for a model
+  not in the list is `unknown_model`; clearing works for as long as a setting is saved.
+
+**With a setting**, nothing reaches the client before there is an answer, so the next worker is
+tried when one cannot be reached, replies 401, 403, 404, 429 or 5xx, breaks off, or ends without
+content. For chat, content is text or a tool call, not a role or reasoning.
+
+- A streamed reply is held back, headers too, until its first content, but for at most 20 seconds
+  from the worker's headers. After that the hub stays with this worker and passes on what there
+  is. Loading a model comes before the headers, so it does not count.
+- A reply that is not streamed is held until it is whole.
+- After content was sent, or when the client leaves, no other worker is tried.
+- When all fail, the client gets the last worker's error reply, or 502 "every worker that has
+  this model failed to answer" if that one sent none.
+- A request can be computed more than once. Usage counts only the reply that was passed on.
+
+**Without a setting**, workers that have the model loaded go first, then the least busy. The next
+is tried only when a worker cannot be reached or replies with one of those statuses, and the
+reply is passed on as it comes.
+
+Settings live in `routing.json` in the data directory. Changes to `hive.yaml` don't touch them:
+a model that leaves the list and returns has its setting again. If the file is damaged, the hub
+logs it, uses the default for every model, and refuses changes (409 `routing_damaged`) until the
+file is repaired or removed. No restart is needed.
 
 ### Signing in
 

@@ -84,6 +84,8 @@ var apiErrors = []struct {
 	{errorlist.ErrUnknownKey, http.StatusNotFound, "unknown_key"},
 	{errorlist.ErrInvalidAdapter, http.StatusBadRequest, "invalid_adapter"},
 	{errorlist.ErrInvalidAccess, http.StatusBadRequest, "invalid_access"},
+	{errorlist.ErrInvalidRouting, http.StatusBadRequest, "invalid_routing"},
+	{errorlist.ErrRoutingDamaged, http.StatusConflict, "routing_damaged"},
 	{errorlist.ErrInvalidSettings, http.StatusBadRequest, "invalid_settings"},
 	{errorlist.ErrUnknownJoin, http.StatusNotFound, "unknown_join"},
 }
@@ -239,6 +241,34 @@ func (h *AdminHandler) PutModel() http.HandlerFunc {
 func (h *AdminHandler) DeleteModel() http.HandlerFunc {
 	return h.admin(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := h.dashboard.DeleteModel(ifMatch(r), r.URL.Query().Get("name"), source(r)); err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+func (h *AdminHandler) SaveRouting() http.HandlerFunc {
+	return h.admin(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Name string `json:"name"`
+			entity.Routing
+		}
+		if decode(w, r, &in) != nil {
+			writeAPIError(w, errorlist.ErrInvalidRouting)
+			return
+		}
+		if err := h.dashboard.SaveRouting(in.Name, in.Routing, source(r)); err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+func (h *AdminHandler) ClearRouting() http.HandlerFunc {
+	return h.admin(func(w http.ResponseWriter, r *http.Request) {
+		if err := h.dashboard.ClearRouting(r.URL.Query().Get("name"), source(r)); err != nil {
 			writeAPIError(w, err)
 			return
 		}

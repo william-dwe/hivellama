@@ -55,6 +55,7 @@ func RunHub(ctx context.Context, o HubOptions) error {
 	dir := filepath.Dir(o.KeysPath)
 	adapters := file_repository.NewAdapterRepository(filepath.Join(dir, "adapters.json"))
 	settings := file_repository.NewSettingsRepository(filepath.Join(dir, "settings.json"))
+	routing := file_repository.NewRoutingRepository(filepath.Join(dir, "routing.json"))
 	usage := usecase.NewUsageUsecase(file_repository.NewUsageRepository(filepath.Join(dir, "usage.json")), settings, nil)
 	defer usage.Flush()
 	go func() {
@@ -70,9 +71,9 @@ func RunHub(ctx context.Context, o HubOptions) error {
 	}()
 	hub := usecase.NewHubUsecase(usecase.HubConfig{
 		Keys: keys, Config: cfg, Workers: workers,
-		Upstream: repository.NewUpstreamRepository(), Adapters: adapters,
+		Upstream: repository.NewUpstreamRepository(), Adapters: adapters, Routing: routing,
 	})
-	dashboard := usecase.NewDashboardUsecase(usecase.DashboardConfig{Keys: keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings})
+	dashboard := usecase.NewDashboardUsecase(usecase.DashboardConfig{Keys: keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings, RoutingRepo: routing})
 	join := usecase.NewJoinHiveUsecase(keys, dashboard, nil)
 	l, err := net.Listen("tcp", listen)
 	if err != nil {

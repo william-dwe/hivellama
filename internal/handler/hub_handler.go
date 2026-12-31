@@ -85,6 +85,7 @@ func (h *HubHandler) Inference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer routed.Done()
+	m.first = routed.Since
 	q.Model, q.Worker, q.Status = routed.Model, routed.Worker, routed.Response.StatusCode
 	w.Header().Set("X-Hive-Worker", routed.Worker)
 	w.Header().Set("X-Hive-Model", routed.Model)
@@ -141,7 +142,7 @@ const maxMetered = 8 << 20
 // meter reads the token counts off a reply as it passes through.
 type meter struct {
 	prompt, completion int
-	first, last        time.Time // of a streamed reply
+	first, last        time.Time // of a streamed reply; first is preset by Routed.Since
 	whole              bytes.Buffer
 	streamed           bool
 }
@@ -176,8 +177,11 @@ func (m *meter) watch(res *http.Response, hide bool) *http.Response {
 }
 
 func (m *meter) fill(q *entity.Request, started time.Time) {
+	if !m.first.IsZero() {
+		started = m.first
+	}
 	if m.streamed {
-		q.GenerateMS = m.last.Sub(m.first).Milliseconds()
+		q.GenerateMS = max(0, m.last.Sub(m.first).Milliseconds())
 	} else {
 		m.read(m.whole.Bytes())
 		q.GenerateMS = time.Since(started).Milliseconds()
