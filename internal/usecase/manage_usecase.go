@@ -24,13 +24,36 @@ type ManageUsecase interface {
 	// PutModel and DeleteModel need the revision the caller last saw.
 	PutModel(rev string, m entity.Model, source string) (string, error)
 	DeleteModel(rev, name, source string) (string, error)
+
+	// Login returns the session token and how long it lasts.
+	Login(secret, source string) (string, time.Duration, error)
+	SignedIn(token string) bool
+	Logout(token string)
+	PasswordSet() (bool, error)
+	SetPassword(password, keep, source string) error
+
+	ListKeys() ([]KeyInfo, error)
+	AddKey(name, access, source string) (string, error)
+	ChangeKey(name string, enabled *bool, access, source string) error
+	RotateKey(name, source string) (string, error)
+	RemoveKey(name, source string) error
+
+	Adapters() (entity.Adapters, error)
+	SaveAdapters(a entity.Adapters, source string) error
+
+	Settings() entity.Settings
+	SaveSettings(s entity.Settings, source string) error
 }
 
 type ManageConfig struct {
 	Keys    repository.KeyRepository
 	Config  repository.ConfigRepository
 	Workers repository.WorkerRepository
-	Now     func() time.Time
+	// AdapterRepo is the same one the hub routes by.
+	AdapterRepo repository.AdapterRepository
+	// SettingsRepo nil means the defaults, which then cannot be changed.
+	SettingsRepo repository.SettingsRepository
+	Now          func() time.Time
 }
 
 // This many wrong keys from one address block it until the window ends.
@@ -50,15 +73,18 @@ type ManageUsecaseImpl struct {
 
 	models sync.Mutex // one change to the model list at a time
 
-	mu     sync.Mutex
-	failed map[string]failures
+	hashing sync.Mutex
+
+	mu       sync.Mutex
+	failed   map[string]failures
+	sessions map[string]time.Time // token -> expiry
 }
 
 func NewManageUsecase(c ManageConfig) *ManageUsecaseImpl {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &ManageUsecaseImpl{ManageConfig: c, admin: NewAdminUsecase(c.Keys), failed: map[string]failures{}}
+	return &ManageUsecaseImpl{ManageConfig: c, admin: NewAdminUsecase(c.Keys), failed: map[string]failures{}, sessions: map[string]time.Time{}}
 }
 
 func (u *ManageUsecaseImpl) AuthRead(key, source string) error  { return u.auth(key, source, false) }
@@ -67,12 +93,7 @@ func (u *ManageUsecaseImpl) AuthWrite(key, source string) error { return u.auth(
 func (u *ManageUsecaseImpl) auth(key, source string, write bool) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	now := u.Now()
-	f := u.failed[source]
-	if now.Sub(f.since) >= failureWindow {
-		delete(u.failed, source)
-		f = failures{since: now}
-	}
+	f := u.window(source)
 	if f.count >= maxFailures {
 		return errorlist.ErrTooManyAttempts
 	}
@@ -80,10 +101,11 @@ func (u *ManageUsecaseImpl) auth(key, source string, write bool) error {
 	if err != nil {
 		return err
 	}
+	_, viewer := match(keys, key, AccessViewer)
 	switch {
 	case SameKey(key, keys.Admin):
 		return nil
-	case SameKey(key, keys.Viewer):
+	case viewer:
 		if write {
 			return errorlist.ErrReadOnlyKey
 		}
@@ -223,4 +245,15 @@ func (u *ManageUsecaseImpl) DeleteModel(rev, name, source string) (string, error
 		slog.Info("model removed", "model", name, "from", source)
 	}
 	return next, err
+}
+
+// window is source's count of wrong keys; the caller holds u.mu.
+func (u *ManageUsecaseImpl) window(source string) failures {
+	now := u.Now()
+	f := u.failed[source]
+	if now.Sub(f.since) >= failureWindow {
+		delete(u.failed, source)
+		f = failures{since: now}
+	}
+	return f
 }

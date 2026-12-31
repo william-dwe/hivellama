@@ -2,8 +2,10 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
+	"time"
 
 	"github.com/william-dwe/hivellama/internal/entity"
 	"github.com/william-dwe/hivellama/internal/errorlist"
@@ -11,12 +13,13 @@ import (
 )
 
 type HubHandler struct {
-	hub  usecase.HubUsecase
-	dist string // ready-built worker programs
+	hub   usecase.HubUsecase
+	usage usecase.UsageUsecase
+	dist  string // ready-built worker programs
 }
 
-func NewHubHandler(u usecase.HubUsecase, dist string) *HubHandler {
-	return &HubHandler{hub: u, dist: dist}
+func NewHubHandler(u usecase.HubUsecase, usage usecase.UsageUsecase, dist string) *HubHandler {
+	return &HubHandler{hub: u, usage: usage, dist: dist}
 }
 
 // Download hands the worker program to a device that knows its worker key.
@@ -37,7 +40,8 @@ func (h *HubHandler) Download(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HubHandler) Inference(w http.ResponseWriter, r *http.Request) {
-	if err := h.hub.AuthClient(bearer(r)); err != nil {
+	key, err := h.hub.AuthClient(bearer(r))
+	if err != nil {
 		writeError(w, err)
 		return
 	}
@@ -53,18 +57,38 @@ func (h *HubHandler) Inference(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errorlist.ErrUnknownModel)
 		return
 	}
-	worker, res, done, err := h.hub.Route(r.Context(), r.URL.Path, req.Model, body)
+	// Token counts of a streamed reply come in an extra event, asked for here
+	// and kept from a client that did not ask.
+	hide := false
+	if h.usage.CountStreams() {
+		body, hide = askForUsage(r.URL.Path, body)
+	}
+	started := time.Now()
+	q := entity.Request{Model: req.Model, Key: key, Status: http.StatusBadGateway}
+	m := &meter{}
+	// Deferred, so that a reply cut off half way is counted too.
+	defer func() {
+		q.DurationMS = time.Since(started).Milliseconds()
+		m.fill(&q, started)
+		h.usage.Record(q)
+	}()
+	routed, err := h.hub.Route(r.Context(), r.URL.Path, req.Model, body)
 	if err != nil {
-		writeError(w, err)
+		q.Status = writeError(w, err)
+		if errors.Is(err, errorlist.ErrUnknownModel) {
+			q.Model = "(unknown)" // don't let made-up names fill the history
+		}
 		return
 	}
-	defer done()
-	w.Header().Set("X-Hive-Worker", worker)
-	relay(w, res)
+	defer routed.Done()
+	q.Model, q.Worker, q.Status = routed.Model, routed.Worker, routed.Response.StatusCode
+	w.Header().Set("X-Hive-Worker", routed.Worker)
+	w.Header().Set("X-Hive-Model", routed.Model)
+	relay(w, m.watch(routed.Response, hide))
 }
 
 func (h *HubHandler) Models(w http.ResponseWriter, r *http.Request) {
-	if err := h.hub.AuthClient(bearer(r)); err != nil {
+	if _, err := h.hub.AuthClient(bearer(r)); err != nil {
 		writeError(w, err)
 		return
 	}

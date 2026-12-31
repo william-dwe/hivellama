@@ -21,10 +21,11 @@ import (
 type AdminHandler struct {
 	hub    usecase.HubUsecase
 	manage usecase.ManageUsecase
+	usage  usecase.UsageUsecase
 }
 
-func NewAdminHandler(h usecase.HubUsecase, m usecase.ManageUsecase) *AdminHandler {
-	return &AdminHandler{hub: h, manage: m}
+func NewAdminHandler(h usecase.HubUsecase, m usecase.ManageUsecase, u usecase.UsageUsecase) *AdminHandler {
+	return &AdminHandler{hub: h, manage: m, usage: u}
 }
 
 // The page is built from web/ into dashboard/dist. A build without it still
@@ -75,6 +76,13 @@ var apiErrors = []struct {
 	{errorlist.ErrStaleRevision, http.StatusPreconditionFailed, "stale_revision"},
 	{errorlist.ErrRevisionRequired, http.StatusPreconditionRequired, "revision_required"},
 	{errorlist.ErrTooManyAttempts, http.StatusTooManyRequests, "too_many_attempts"},
+	{errorlist.ErrWeakPassword, http.StatusBadRequest, "weak_password"},
+	{errorlist.ErrInvalidKeyName, http.StatusBadRequest, "invalid_key_name"},
+	{errorlist.ErrKeyExists, http.StatusConflict, "key_exists"},
+	{errorlist.ErrUnknownKey, http.StatusNotFound, "unknown_key"},
+	{errorlist.ErrInvalidAdapter, http.StatusBadRequest, "invalid_adapter"},
+	{errorlist.ErrInvalidAccess, http.StatusBadRequest, "invalid_access"},
+	{errorlist.ErrInvalidSettings, http.StatusBadRequest, "invalid_settings"},
 }
 
 func writeAPIError(w http.ResponseWriter, err error) {
@@ -94,20 +102,44 @@ func writeAPIError(w http.ResponseWriter, err error) {
 	writeJSON(w, status, map[string]any{"error": map[string]string{"type": "hive_error", "code": code, "message": msg}})
 }
 
-// guard checks the key before next sees the request.
-func guard(check func(key, source string) error, next http.HandlerFunc) http.HandlerFunc {
+const (
+	sessionCookie = "hive_session"
+	// Sent by the dashboard with its cookie. Another site cannot add it without
+	// a preflight, which the hub never grants; SameSite alone would let a page
+	// on another port of this host through.
+	csrfHeader = "X-Hive"
+)
+
+// session is the signed-in dashboard's token, or "".
+func (h *AdminHandler) session(r *http.Request) string {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil || r.Header.Get(csrfHeader) == "" || !h.manage.SignedIn(c.Value) {
+		return ""
+	}
+	return c.Value
+}
+
+// guard lets a signed-in dashboard through, else checks the key.
+func (h *AdminHandler) guard(check func(key, source string) error, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store") // replies can carry keys
-		if err := check(bearer(r), source(r)); err != nil {
-			writeAPIError(w, err)
-			return
+		if bearer(r) != "" || h.session(r) == "" {
+			if err := check(bearer(r), source(r)); err != nil {
+				writeAPIError(w, err)
+				return
+			}
 		}
 		next(w, r)
 	}
 }
 
+// admin is guard for what only the admin may see or change.
+func (h *AdminHandler) admin(next http.HandlerFunc) http.HandlerFunc {
+	return h.guard(h.manage.AuthWrite, next)
+}
+
 func (h *AdminHandler) Overview() http.HandlerFunc {
-	return guard(h.manage.AuthRead, func(w http.ResponseWriter, r *http.Request) {
+	return h.guard(h.manage.AuthRead, func(w http.ResponseWriter, r *http.Request) {
 		o, err := h.hub.Overview()
 		if err != nil {
 			writeAPIError(w, err)
@@ -135,7 +167,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 }
 
 func (h *AdminHandler) AddWorker() http.HandlerFunc {
-	return guard(h.manage.AuthWrite, func(w http.ResponseWriter, r *http.Request) {
+	return h.admin(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Name string `json:"name"`
 		}
@@ -153,7 +185,7 @@ func (h *AdminHandler) AddWorker() http.HandlerFunc {
 }
 
 func (h *AdminHandler) RotateWorker() http.HandlerFunc {
-	return guard(h.manage.AuthWrite, func(w http.ResponseWriter, r *http.Request) {
+	return h.admin(func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		key, err := h.manage.RotateWorker(name, source(r))
 		if err != nil {
@@ -165,7 +197,7 @@ func (h *AdminHandler) RotateWorker() http.HandlerFunc {
 }
 
 func (h *AdminHandler) RemoveWorker() http.HandlerFunc {
-	return guard(h.manage.AuthWrite, func(w http.ResponseWriter, r *http.Request) {
+	return h.admin(func(w http.ResponseWriter, r *http.Request) {
 		if err := h.manage.RemoveWorker(r.PathValue("name"), source(r)); err != nil {
 			writeAPIError(w, err)
 			return
@@ -178,7 +210,7 @@ func (h *AdminHandler) RemoveWorker() http.HandlerFunc {
 func ifMatch(r *http.Request) string { return strings.Trim(r.Header.Get("If-Match"), `"`) }
 
 func (h *AdminHandler) PutModel() http.HandlerFunc {
-	return guard(h.manage.AuthWrite, func(w http.ResponseWriter, r *http.Request) {
+	return h.admin(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Name       string           `json:"name"`
 			Type       entity.ModelType `json:"type"`
@@ -202,7 +234,7 @@ func (h *AdminHandler) PutModel() http.HandlerFunc {
 }
 
 func (h *AdminHandler) DeleteModel() http.HandlerFunc {
-	return guard(h.manage.AuthWrite, func(w http.ResponseWriter, r *http.Request) {
+	return h.admin(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := h.manage.DeleteModel(ifMatch(r), r.URL.Query().Get("name"), source(r)); err != nil {
 			writeAPIError(w, err)
 			return

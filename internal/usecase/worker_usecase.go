@@ -17,6 +17,8 @@ type WorkerUsecase interface {
 	Auth(key string) error
 	// Forward sends an allowed request to Ollama; call done after reading it.
 	Forward(ctx context.Context, path, model string, body []byte) (res *http.Response, done func(), err error)
+	// Show describes a downloaded model.
+	Show(ctx context.Context, model string) (entity.ModelDetails, error)
 	// Sync checks in once and applies the reply.
 	Sync(ctx context.Context) error
 	Drain(ctx context.Context) error
@@ -80,6 +82,16 @@ func (u *WorkerUsecaseImpl) Forward(ctx context.Context, path, model string, bod
 		return nil, nil, err
 	}
 	return res, func() { res.Body.Close(); release() }, nil
+}
+
+func (u *WorkerUsecaseImpl) Show(ctx context.Context, model string) (entity.ModelDetails, error) {
+	u.mu.Lock()
+	_, ok := u.sizes[entity.CanonicalName(model)]
+	u.mu.Unlock()
+	if !ok || u.exposed.Load() {
+		return entity.ModelDetails{}, errorlist.ErrOverLimit
+	}
+	return u.Ollama.Show(ctx, model)
 }
 
 // admit applies the owner's limits, whatever the hub asked for.

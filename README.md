@@ -19,7 +19,7 @@ The sections below are the same steps as commands.
 ./hive hub up                             # prints the address it listens on
 ./hive hub add-worker personal-macbook    # prints that worker's key, once
 ./hive hub client-key                     # for 9router
-./hive hub admin-key                      # for the dashboard, http://<hub>:11600/dashboard
+./hive hub admin-key                      # first sign-in at http://<hub>:11600/dashboard
 ./hive hub viewer-key                     # read-only, for other tools' pages
 ```
 
@@ -28,6 +28,10 @@ Assign models in the dashboard or in `config/hive.yaml`. The hub keeps its own l
 rebuilds included, until the models in `hive.yaml` change: then that file replaces the whole list
 and the old one is kept as `models.yaml.bak`. Workers can be added and revoked in the dashboard.
 API: [docs/ADMIN.md](docs/ADMIN.md).
+
+Sign in once with the admin key and set a password in **Settings**. **Endpoint & Keys** has
+the endpoint URL and the API keys. **Adapters** has combos and a vision adapter; **Usage** shows
+requests, tokens and speed.
 
 ## Worker on a Mac (Apple Silicon)
 
@@ -54,6 +58,9 @@ You need Docker and Tailscale.
 ./hive worker logs
 ./hive worker down
 ```
+
+To update a Mac worker after the hub was updated, stop it, then run
+`rm bin/hive-worker && ./hive worker up`.
 
 ## How much a worker shares
 

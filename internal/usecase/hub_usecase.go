@@ -20,12 +20,14 @@ import (
 )
 
 type HubUsecase interface {
-	AuthClient(key string) error
+	// AuthClient returns the name of the client key.
+	AuthClient(key string) (string, error)
 	AuthWorker(name, key string) error
 	Checkin(key string, r entity.Report) (entity.CheckinReply, error)
 	Models() []entity.Model
-	// Route sends the request to a worker, failing over until one answers.
-	Route(ctx context.Context, path, model string, body []byte) (worker string, res *http.Response, done func(), err error)
+	// Route sends the request to a worker, failing over until one answers, and
+	// says which model and worker served it.
+	Route(ctx context.Context, path, model string, body []byte) (Routed, error)
 	// Overview is everything an admin page shows.
 	Overview() (entity.Overview, error)
 }
@@ -35,20 +37,36 @@ type HubConfig struct {
 	Config   repository.ConfigRepository
 	Workers  repository.WorkerRepository
 	Upstream repository.UpstreamRepository
+	Adapters repository.AdapterRepository // nil: no combos or vision adapter
 	Now      func() time.Time
+}
+
+// Routed is a reply on its way; call Done after reading it.
+type Routed struct {
+	Model, Worker string
+	Response      *http.Response
+	Done          func()
+}
+
+type knownModel struct {
+	size    uint64
+	asked   time.Time
+	details *entity.ModelDetails
 }
 
 type HubUsecaseImpl struct {
 	HubConfig
 	mu       sync.Mutex
 	inFlight map[string]int
+	turns    map[string]int // round-robin position per combo
+	known    map[string]knownModel
 }
 
 func NewHubUsecase(c HubConfig) *HubUsecaseImpl {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &HubUsecaseImpl{HubConfig: c, inFlight: map[string]int{}}
+	return &HubUsecaseImpl{HubConfig: c, inFlight: map[string]int{}, turns: map[string]int{}, known: map[string]knownModel{}}
 }
 
 // SameKey compares in constant time; an empty stored key never matches.
@@ -65,8 +83,14 @@ func (u *HubUsecaseImpl) auth(key string, pick func(repository.Keys) string) err
 	return nil
 }
 
-func (u *HubUsecaseImpl) AuthClient(key string) error {
-	return u.auth(key, func(k repository.Keys) string { return k.Client })
+func (u *HubUsecaseImpl) AuthClient(key string) (string, error) {
+	keys, err := u.Keys.Load()
+	if err == nil {
+		if name, ok := match(keys, key, AccessInference); ok {
+			return name, nil
+		}
+	}
+	return "", errorlist.ErrUnauthorized
 }
 
 func (u *HubUsecaseImpl) AuthWorker(name, key string) error {
@@ -141,6 +165,14 @@ func (u *HubUsecaseImpl) Models() []entity.Model {
 			out = append(out, m)
 		}
 	}
+	for _, c := range u.adapters().Combos {
+		if slices.ContainsFunc(c.Models, func(name string) bool {
+			m, err := u.find(chatPath, name)
+			return err == nil && len(u.candidates(m)) > 0
+		}) {
+			out = append(out, entity.Model{Name: c.Name, Type: entity.TypeChat})
+		}
+	}
 	return out
 }
 
@@ -193,21 +225,49 @@ func retryable(status int) bool {
 	return status >= 500 || status == 401 || status == 403 || status == 404 || status == 429
 }
 
-func (u *HubUsecaseImpl) Route(ctx context.Context, path, model string, body []byte) (string, *http.Response, func(), error) {
+func (u *HubUsecaseImpl) Route(ctx context.Context, path, model string, body []byte) (Routed, error) {
+	names := u.plan(ctx, path, model, body)
+	var failed error
+	for i, name := range names {
+		b := body
+		if name != model {
+			var err error
+			if b, err = withModel(body, name); err != nil {
+				return Routed{}, err
+			}
+		}
+		r, err := u.send(ctx, path, name, b)
+		switch {
+		case err != nil:
+			if ctx.Err() != nil {
+				return Routed{}, ctx.Err()
+			}
+			failed = err
+		case retryable(r.Response.StatusCode) && i < len(names)-1:
+			r.Done()
+		default:
+			return r, nil
+		}
+	}
+	return Routed{}, failed
+}
+
+// send tries one model on every worker that has it.
+func (u *HubUsecaseImpl) send(ctx context.Context, path, model string, body []byte) (Routed, error) {
 	m, err := u.find(path, model)
 	if err != nil {
-		return "", nil, nil, err
+		return Routed{}, err
 	}
 	keys, err := u.Keys.Load()
 	if err != nil {
-		return "", nil, nil, err
+		return Routed{}, err
 	}
 	candidates := u.candidates(m)
 	for i, w := range candidates {
 		u.add(w.Name, 1)
 		res, err := u.Upstream.Send(ctx, "http://"+w.Address, path, keys.Workers[w.Name], body)
 		if err == nil && (!retryable(res.StatusCode) || i == len(candidates)-1) {
-			return w.Name, res, func() { res.Body.Close(); u.add(w.Name, -1) }, nil
+			return Routed{Model: m.Name, Worker: w.Name, Response: res, Done: func() { res.Body.Close(); u.add(w.Name, -1) }}, nil
 		}
 		u.add(w.Name, -1)
 		if err == nil {
@@ -215,8 +275,8 @@ func (u *HubUsecaseImpl) Route(ctx context.Context, path, model string, body []b
 			res.Body.Close()
 		}
 		if ctx.Err() != nil {
-			return "", nil, nil, ctx.Err()
+			return Routed{}, ctx.Err()
 		}
 	}
-	return "", nil, nil, errorlist.ErrNoWorker
+	return Routed{}, errorlist.ErrNoWorker
 }

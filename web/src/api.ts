@@ -23,7 +23,16 @@ export type ModelSpec = {
   size_gb: number
 }
 
+export type ModelDetails = {
+  family: string
+  parameter_size: string
+  quantization: string
+  context_length: number
+  capabilities: string[] | null
+}
+
 export type Model = ModelSpec & {
+  details?: ModelDetails
   available: boolean
   assignments: { worker: string; state: string; detail: string }[]
 }
@@ -37,6 +46,38 @@ export type Overview = {
 }
 
 export type NewKey = { name: string; key: string }
+export type Session = { signed_in: boolean; password_set: boolean }
+export type Access = 'inference' | 'viewer'
+export type Key = { name: string; key: string; access: Access; enabled: boolean; built_in: boolean }
+export type Settings = { session_hours: number; usage_days: number; count_stream_tokens: boolean }
+
+export type Combo = { name: string; models: string[]; strategy: 'fallback' | 'round_robin' }
+export type Adapters = { combos: Combo[]; vision: { enabled: boolean; models: string[] } }
+
+export type UsageTotal = {
+  day: string
+  model: string
+  worker: string
+  key: string
+  requests: number
+  errors: number
+  prompt_tokens: number
+  completion_tokens: number
+  speed_tokens: number
+  speed_ms: number
+}
+export type UsageRequest = {
+  time: string
+  model: string
+  worker: string
+  key: string
+  status: number
+  duration_ms: number
+  generate_ms: number
+  prompt_tokens: number
+  completion_tokens: number
+}
+export type Usage = { totals: UsageTotal[]; recent: UsageRequest[] }
 
 export class ApiError extends Error {
   status: number
@@ -46,12 +87,14 @@ export class ApiError extends Error {
   }
 }
 
-export async function call<T>(key: string, method: string, path: string, body?: unknown, revision?: string): Promise<T> {
-  const headers: Record<string, string> = { Authorization: `Bearer ${key}` }
+// The sign-in cookie carries the authority. X-Hive marks a request as ours:
+// another site cannot send it.
+export async function call<T>(method: string, path: string, body?: unknown, revision?: string): Promise<T> {
+  const headers: Record<string, string> = { 'X-Hive': '1' }
   if (body) headers['Content-Type'] = 'application/json'
   if (revision) headers['If-Match'] = revision
   const res = await fetch(`/hive/api/v1${path}`, {
-    method, headers, body: body ? JSON.stringify(body) : undefined, credentials: 'omit', cache: 'no-store',
+    method, headers, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin', cache: 'no-store',
   })
   if (res.status === 204) return undefined as T
   const reply = await res.json().catch(() => ({}))

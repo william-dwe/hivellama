@@ -48,10 +48,13 @@ func newAdminRig(t *testing.T) *adminRig {
 	r.alpha, _ = admin.AddWorker("alpha")
 	workers := repository.NewWorkerRepository()
 	now := func() time.Time { return r.clock }
+	adapters := repository.NewAdapterRepository(filepath.Join(r.dir, "adapters.json"))
+	settings := repository.NewSettingsRepository(filepath.Join(r.dir, "settings.json"))
+	usage := usecase.NewUsageUsecase(repository.NewUsageRepository(filepath.Join(r.dir, "usage.json")), settings, now)
 	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: r.keys, Config: cfg, Workers: workers,
-		Upstream: repository.NewUpstreamRepository(), Now: now})
-	manage := usecase.NewManageUsecase(usecase.ManageConfig{Keys: r.keys, Config: cfg, Workers: workers, Now: now})
-	s := httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, r.dir), handler.NewAdminHandler(hub, manage)))
+		Upstream: repository.NewUpstreamRepository(), Adapters: adapters, Now: now})
+	manage := usecase.NewManageUsecase(usecase.ManageConfig{Keys: r.keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings, Now: now})
+	s := httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, r.dir), handler.NewAdminHandler(hub, manage, usage)))
 	t.Cleanup(s.Close)
 	r.url = s.URL
 	return r
