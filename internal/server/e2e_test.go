@@ -359,7 +359,7 @@ func TestDownloadChecksChecksum(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "tampered") }))
 	defer s.Close()
 	path := filepath.Join(t.TempDir(), "f")
-	if err := repository.Download(context.Background(), s.URL, path, strings.Repeat("0", 64)); err == nil {
+	if err := repository.Download(context.Background(), s.URL, path, strings.Repeat("0", 64), time.Minute, func(uint64, uint64) {}); err == nil {
 		t.Fatal("accepted a wrong checksum")
 	}
 	if _, err := os.Stat(path); err == nil {

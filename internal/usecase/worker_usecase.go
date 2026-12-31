@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -36,6 +38,7 @@ type WorkerConfig struct {
 	Hub      repository.HubRepository
 	Host     repository.HostRepository
 	Upstream repository.UpstreamRepository
+	Console  *repository.Console // where downloads show their progress
 }
 
 const (
@@ -58,6 +61,9 @@ type WorkerUsecaseImpl struct {
 }
 
 func NewWorkerUsecase(c WorkerConfig) *WorkerUsecaseImpl {
+	if c.Console == nil {
+		c.Console = repository.NewConsole(io.Discard)
+	}
 	return &WorkerUsecaseImpl{WorkerConfig: c, pulling: map[string]string{}, failed: map[string]time.Time{}, warmed: map[string]time.Time{}, unused: map[string]time.Time{}}
 }
 
@@ -223,18 +229,24 @@ func (u *WorkerUsecaseImpl) startPull(ctx context.Context, model string, used ui
 	u.busy, u.pulling = true, map[string]string{model: "starting"}
 	go func() {
 		slog.Info("downloading", "model", model)
-		ctx, cancel := context.WithCancel(ctx)
+		progress := u.Console.Track("model " + model)
+		pullCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var over atomic.Bool
-		err := u.Ollama.Pull(ctx, model, func(status string, total uint64) {
+		err := u.Ollama.Pull(pullCtx, model, func(status string, done, total uint64) {
+			progress.Update(status, done, total)
 			if disk > 0 && used+total > disk || !entity.FitsMemory(total, u.Limits.MaxMemoryBytes) {
 				over.Store(true)
 				cancel()
+			}
+			if total > 0 {
+				status = fmt.Sprintf("%s %d%%", status, done*100/total)
 			}
 			u.mu.Lock()
 			defer u.mu.Unlock()
 			u.pulling[model] = status
 		})
+		progress.Stop()
 		if over.Load() {
 			err = errorlist.ErrOverLimit
 		}
@@ -242,7 +254,11 @@ func (u *WorkerUsecaseImpl) startPull(ctx context.Context, model string, used ui
 		defer u.mu.Unlock()
 		u.busy = false
 		if err != nil {
-			slog.Error("download failed", "model", model, "error", err)
+			if ctx.Err() != nil {
+				slog.Info("download stopped", "model", model)
+			} else {
+				slog.Error("download failed", "model", model, "error", err, "retry_in", pullRetry)
+			}
 			u.failed[model], u.pulling[model] = time.Now(), "failed: "+err.Error()
 			return
 		}

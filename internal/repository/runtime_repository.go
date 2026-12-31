@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -34,10 +35,14 @@ type RuntimeRepository interface {
 	ModelsDir() string
 }
 
-type RuntimeRepositoryImpl struct{ dir, url, sum string }
+type RuntimeRepositoryImpl struct {
+	dir, url, sum string
+	giveUp        time.Duration // how long a download may go without data
+	console       *Console
+}
 
-func NewRuntimeRepository(dir string) *RuntimeRepositoryImpl {
-	return &RuntimeRepositoryImpl{dir: dir, url: ollamaURL, sum: ollamaSHA256}
+func NewRuntimeRepository(dir string, c *Console) *RuntimeRepositoryImpl {
+	return &RuntimeRepositoryImpl{dir: dir, url: ollamaURL, sum: ollamaSHA256, giveUp: 5 * time.Minute, console: c}
 }
 
 func (r *RuntimeRepositoryImpl) ModelsDir() string { return filepath.Join(r.dir, "models") }
@@ -57,14 +62,18 @@ func (r *RuntimeRepositoryImpl) install(ctx context.Context) (string, error) {
 	}
 	defer os.RemoveAll(tmp)
 	archive := filepath.Join(tmp, "ollama.tgz")
-	if err := Download(ctx, r.url, archive, r.sum); err != nil {
+	if err := r.download(ctx, archive); err != nil {
 		return "", err
 	}
+	slog.Info("unpacking Ollama")
 	out := filepath.Join(tmp, "out")
 	if err := os.Mkdir(out, 0o700); err != nil {
 		return "", err
 	}
 	if msg, err := exec.CommandContext(ctx, "tar", "-xzf", archive, "-C", out).CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			return "", errors.New("stopped while unpacking Ollama")
+		}
 		return "", fmt.Errorf("unpack Ollama: %w: %s", err, msg)
 	}
 	if _, err := os.Stat(filepath.Join(out, "ollama")); err != nil {
@@ -76,8 +85,52 @@ func (r *RuntimeRepositoryImpl) install(ctx context.Context) (string, error) {
 	return bin, os.Rename(out, home)
 }
 
-// Download saves url to path only if it has the expected SHA-256.
-func Download(ctx context.Context, url, path, sum string) error {
+func (r *RuntimeRepositoryImpl) download(ctx context.Context, path string) error {
+	slog.Info("downloading Ollama " + ollamaVersion + " (first run only)")
+	progress := r.console.Track("Ollama")
+	err := Download(ctx, r.url, path, r.sum, r.giveUp, func(done, total uint64) { progress.Update("", done, total) })
+	progress.Stop()
+	switch {
+	case ctx.Err() != nil:
+		return errors.New("stopped during the Ollama download: the next run starts it again")
+	case err != nil:
+		return fmt.Errorf("the Ollama download failed: %w\nCheck the internet connection and the free disk space, then run ./hive worker up again. The download starts from the beginning", err)
+	}
+	slog.Info("downloaded Ollama")
+	return nil
+}
+
+// Download saves url to path only if it has the expected SHA-256. It gives up
+// after going that long without data. progress gets a total of 0 if the server
+// does not say the size.
+func Download(ctx context.Context, url, path, sum string, giveUp time.Duration, progress func(done, total uint64)) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	idle := time.AfterFunc(giveUp, func() { cancel(fmt.Errorf("no data for %s", giveUp)) })
+	defer idle.Stop()
+	err := fetch(ctx, url, path, sum, func(done, total uint64) {
+		idle.Reset(giveUp)
+		progress(done, total)
+	})
+	if err != nil && ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	return err
+}
+
+// counter reports how much was written to it.
+type counter struct {
+	done, total uint64
+	progress    func(done, total uint64)
+}
+
+func (c *counter) Write(p []byte) (int, error) {
+	c.done += uint64(len(p))
+	c.progress(c.done, c.total)
+	return len(p), nil
+}
+
+func fetch(ctx context.Context, url, path, sum string, progress func(done, total uint64)) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -95,7 +148,9 @@ func Download(ctx context.Context, url, path, sum string) error {
 		return err
 	}
 	h := sha256.New()
-	_, err = io.Copy(io.MultiWriter(f, h), res.Body)
+	count := &counter{total: uint64(max(res.ContentLength, 0)), progress: progress}
+	progress(0, count.total)
+	_, err = io.Copy(io.MultiWriter(f, h, count), res.Body)
 	if err = errors.Join(err, f.Close()); err == nil && hex.EncodeToString(h.Sum(nil)) != sum {
 		err = fmt.Errorf("checksum of %s does not match", url)
 	}
@@ -118,6 +173,7 @@ func (r *RuntimeRepositoryImpl) Start(ctx context.Context, port, parallel int) (
 	if err != nil {
 		return nil, err
 	}
+	slog.Info("starting Ollama (this can take a minute)")
 	log, err := os.OpenFile(filepath.Join(r.dir, "ollama.log"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, err

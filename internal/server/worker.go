@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"fmt"
+	"log"
 	"log/slog"
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
 	"time"
 
 	"github.com/william-dwe/hivellama/internal/entity"
@@ -78,6 +80,8 @@ func RunWorker(ctx context.Context, o WorkerOptions) error {
 	if err != nil {
 		return err
 	}
+	console := repository.NewConsole(os.Stderr)
+	log.SetOutput(console) // slog writes through it, so log lines don't cut the progress line
 	// Ollama outlives ctx too, so that requests in progress can finish.
 	ollamaCtx, stopOllama := context.WithCancel(context.Background())
 	var ollamaExited <-chan error
@@ -90,8 +94,7 @@ func RunWorker(ctx context.Context, o WorkerOptions) error {
 		}
 	}()
 	if o.OllamaURL == "" {
-		rt := repository.NewRuntimeRepository(o.RuntimeDir)
-		slog.Info("starting Ollama (the first run downloads about 200 MB)")
+		rt := repository.NewRuntimeRepository(o.RuntimeDir, console)
 		startCtx, cancel := context.WithCancel(ollamaCtx)
 		release := context.AfterFunc(ctx, cancel) // Ctrl+C during start-up
 		ollamaExited, err = rt.Start(startCtx, int(o.ManagedPort), o.Limits.MaxParallel)
@@ -119,6 +122,7 @@ func RunWorker(ctx context.Context, o WorkerOptions) error {
 		Hub:      repository.NewHubRepository(o.HubURL, o.Key),
 		Host:     host,
 		Upstream: repository.NewUpstreamRepository(),
+		Console:  console,
 	})
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
