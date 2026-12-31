@@ -1,0 +1,338 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/william-dwe/hivellama/internal/entity"
+	"github.com/william-dwe/hivellama/internal/handler"
+	"github.com/william-dwe/hivellama/internal/repository"
+	"github.com/william-dwe/hivellama/internal/usecase"
+)
+
+const config = `models:
+  qwen:  { type: chat,      workers: [alpha, beta] }
+  embed: { type: embedding, workers: [alpha], keep_loaded: true }
+  huge:  { type: chat,      workers: [alpha], size_gb: 900 }
+`
+
+type fakeOllama struct {
+	mu        sync.Mutex
+	name      string
+	installed []string
+	pulled    []string
+	warmed    []string
+}
+
+func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var in struct{ Model string }
+	json.NewDecoder(r.Body).Decode(&in)
+	switch r.URL.Path {
+	case "/api/version":
+		io.WriteString(w, `{"version":"0.35.0"}`)
+	case "/api/tags":
+		var m []entity.InstalledModel
+		for _, n := range f.installed {
+			m = append(m, entity.InstalledModel{Name: n + ":latest", Size: 1000})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"models": m})
+	case "/api/ps":
+		io.WriteString(w, `{"models":[]}`)
+	case "/api/pull":
+		f.installed, f.pulled = append(f.installed, in.Model), append(f.pulled, in.Model)
+		io.WriteString(w, "{\"status\":\"success\"}\n")
+	case "/api/embed", "/api/generate":
+		f.warmed = append(f.warmed, in.Model)
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"from":"`+f.name+`"}`)
+	}
+}
+
+// route sends tailnet addresses to local test servers.
+type route struct {
+	to   map[string]string
+	real repository.UpstreamRepository
+}
+
+func (u route) Send(ctx context.Context, base, path, key string, body []byte) (*http.Response, error) {
+	return u.real.Send(ctx, u.to[strings.TrimPrefix(base, "http://")], path, key, body)
+}
+
+type host struct{ exposure string }
+
+func (host) RAMBytes() uint64                           { return 48e9 }
+func (host) FreeDiskBytes() uint64                      { return 100e9 }
+func (h *host) Exposure(context.Context, string) string { return h.exposure }
+
+type rig struct {
+	hub     *httptest.Server
+	admin   usecase.AdminUsecase
+	client  string
+	workers map[string]usecase.WorkerUsecase
+	hosts   map[string]*host
+	servers map[string]*httptest.Server
+	ollamas map[string]*fakeOllama
+}
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "hive.yaml")
+	if err := os.WriteFile(cfgPath, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := repository.NewConfigRepository(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := repository.NewKeyRepository(filepath.Join(dir, "keys.json"))
+	r := &rig{admin: usecase.NewAdminUsecase(keys), workers: map[string]usecase.WorkerUsecase{},
+		hosts: map[string]*host{}, servers: map[string]*httptest.Server{}, ollamas: map[string]*fakeOllama{}}
+	if err := r.admin.Init(); err != nil {
+		t.Fatal(err)
+	}
+	r.client, _ = r.admin.ClientKey()
+	to := map[string]string{}
+	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: keys, Config: cfg,
+		Workers: repository.NewWorkerRepository(), Upstream: route{to, repository.NewUpstreamRepository()}})
+	r.hub = httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, dir)))
+	t.Cleanup(r.hub.Close)
+
+	for i, name := range []string{"alpha", "beta"} {
+		o := &fakeOllama{name: name, installed: []string{"qwen"}}
+		os := httptest.NewServer(o)
+		t.Cleanup(os.Close)
+		key, err := r.admin.AddWorker(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := &host{}
+		addr := []string{"100.64.0.1:11500", "100.64.0.2:11500"}[i]
+		w := usecase.NewWorkerUsecase(usecase.WorkerConfig{Name: name, Address: addr, Key: key, OllamaURL: os.URL,
+			Ollama: repository.NewOllamaRepository(os.URL), Hub: repository.NewHubRepository(r.hub.URL, key),
+			Host: h, Upstream: repository.NewUpstreamRepository()})
+		ws := httptest.NewServer(WorkerRoutes(handler.NewWorkerHandler(w)))
+		t.Cleanup(ws.Close)
+		to[addr] = ws.URL
+		r.workers[name], r.hosts[name], r.servers[name], r.ollamas[name] = w, h, ws, o
+	}
+	return r
+}
+
+func (r *rig) sync(t *testing.T) {
+	t.Helper()
+	for name, w := range r.workers {
+		if err := w.Sync(context.Background()); err != nil && r.hosts[name].exposure == "" {
+			t.Fatal(err)
+		}
+	}
+}
+
+func do(t *testing.T, method, url, key, body string) (int, string, http.Header) {
+	t.Helper()
+	req, _ := http.NewRequest(method, url, strings.NewReader(body))
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(b), res.Header
+}
+
+func (r *rig) chat(t *testing.T, model string) (int, string, http.Header) {
+	return do(t, "POST", r.hub.URL+"/v1/chat/completions", r.client, `{"model":"`+model+`"}`)
+}
+
+func TestEveryEndpointNeedsAKey(t *testing.T) {
+	r := newRig(t)
+	for _, c := range [][2]string{{"POST", "/v1/chat/completions"}, {"POST", "/v1/embeddings"},
+		{"POST", "/v1/systemone"}, {"GET", "/v1/models"}, {"POST", "/hive/checkin"}, {"GET", "/status"}, {"GET", "/hive/download/darwin-arm64"}} {
+		for _, key := range []string{"", "wrong"} {
+			if code, _, _ := do(t, c[0], r.hub.URL+c[1], key, `{"model":"qwen","name":"alpha"}`); code != 401 {
+				t.Errorf("%s %s with key %q: %d", c[0], c[1], key, code)
+			}
+		}
+	}
+	// The client key opens neither the status page nor a worker.
+	if code, _, _ := do(t, "GET", r.hub.URL+"/status", r.client, ""); code != 401 {
+		t.Errorf("status with client key: %d", code)
+	}
+	if code, _, _ := do(t, "POST", r.servers["alpha"].URL+"/v1/chat/completions", r.client, `{}`); code != 401 {
+		t.Errorf("worker with client key: %d", code)
+	}
+}
+
+func TestWorkerHidesModelManagement(t *testing.T) {
+	r := newRig(t)
+	for _, path := range []string{"/api/pull", "/api/delete", "/api/create", "/api/tags"} {
+		if code, _, _ := do(t, "POST", r.servers["alpha"].URL+path, "any", `{}`); code != 404 {
+			t.Errorf("%s: %d", path, code)
+		}
+	}
+}
+
+func TestPullRouteFailoverAndRevoke(t *testing.T) {
+	r := newRig(t)
+	r.sync(t) // alpha is told to download embed
+	time.Sleep(200 * time.Millisecond)
+	r.sync(t)
+	r.sync(t)
+	time.Sleep(200 * time.Millisecond)
+
+	a := r.ollamas["alpha"]
+	a.mu.Lock()
+	pulled, warmed := strings.Join(a.pulled, ","), strings.Join(a.warmed, ",")
+	a.mu.Unlock()
+	if pulled != "embed" { // "huge" does not fit, so it is never downloaded
+		t.Fatalf("pulled %q", pulled)
+	}
+	if warmed != "embed" {
+		t.Fatalf("warmed %q", warmed)
+	}
+
+	if code, body, h := r.chat(t, "qwen:latest"); code != 200 || h.Get("X-Hive-Worker") != "alpha" {
+		t.Fatalf("chat: %d %s %v", code, body, h)
+	}
+	if code, _, _ := r.chat(t, "nope"); code != 404 {
+		t.Errorf("unknown model: %d", code)
+	}
+	if code, _, _ := r.chat(t, "embed"); code != 400 {
+		t.Errorf("wrong type: %d", code)
+	}
+	if _, body, _ := do(t, "GET", r.hub.URL+"/v1/models", r.client, ""); !strings.Contains(body, `"embed"`) || strings.Contains(body, `"huge"`) {
+		t.Errorf("models: %s", body)
+	}
+
+	r.servers["alpha"].Close()
+	if code, body, h := r.chat(t, "qwen"); code != 200 || h.Get("X-Hive-Worker") != "beta" {
+		t.Fatalf("failover: %d %s", code, body)
+	}
+	if err := r.admin.RemoveWorker("beta"); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := r.chat(t, "qwen"); code != 503 {
+		t.Errorf("after revoking beta: %d", code)
+	}
+}
+
+func TestDrainAndExposedOllama(t *testing.T) {
+	r := newRig(t)
+	r.sync(t)
+	if err := r.workers["alpha"].Drain(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, h := r.chat(t, "qwen"); h.Get("X-Hive-Worker") != "beta" {
+		t.Error("draining worker was used")
+	}
+	r.hosts["beta"].exposure = "it listens on 0.0.0.0"
+	r.sync(t)
+	r.workers["alpha"].Drain(context.Background())
+	if code, _, _ := r.chat(t, "qwen"); code != 503 {
+		t.Errorf("exposed worker still served: %d", code)
+	}
+}
+
+func TestCheckinRejectsNonTailnetAddress(t *testing.T) {
+	r := newRig(t)
+	key, _ := r.admin.AddWorker("gamma")
+	for _, addr := range []string{"192.168.1.5:11500", "127.0.0.1:11500", "example.com:80", ""} {
+		if code, _, _ := do(t, "POST", r.hub.URL+"/hive/checkin", key, `{"name":"gamma","address":"`+addr+`"}`); code != 400 {
+			t.Errorf("%q: %d", addr, code)
+		}
+	}
+}
+
+func TestURLChecks(t *testing.T) {
+	for _, bad := range []string{"http://0.0.0.0:11434", "http://192.168.1.2:11434", "http://localhost:11434", "https://127.0.0.1:11434"} {
+		if _, err := CheckOllamaURL(bad); err == nil {
+			t.Errorf("accepted Ollama %s", bad)
+		}
+	}
+	for _, bad := range []string{"http://127.0.0.1:11600", "http://8.8.8.8:11600", "https://100.64.0.1:11600"} {
+		if CheckHubURL(context.Background(), bad) == nil {
+			t.Errorf("accepted hub %s", bad)
+		}
+	}
+	if !repository.ServesPort(`{"TCP":{"11434":{"TCPForward":"localhost:11434"}}}`, "11434") ||
+		repository.ServesPort(`{"TCPForward":"localhost:114340"}`, "11434") {
+		t.Error("ServesPort")
+	}
+}
+
+func TestWorkerEnforcesItsLimits(t *testing.T) {
+	r := newRig(t)
+	blocked := make(chan struct{})
+	release := make(chan struct{})
+	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/api/version":
+			io.WriteString(w, `{}`)
+		case "/api/tags":
+			io.WriteString(w, `{"models":[{"name":"small:latest","size":1000},{"name":"big:latest","size":9000}]}`)
+		case "/api/ps":
+			io.WriteString(w, `{}`)
+		default:
+			blocked <- struct{}{}
+			<-release
+		}
+	}))
+	defer ollama.Close()
+	key, _ := r.admin.AddWorker("gamma")
+	w := usecase.NewWorkerUsecase(usecase.WorkerConfig{Name: "gamma", Address: "100.64.0.3:11500", Key: key, OllamaURL: ollama.URL,
+		Limits: entity.Limits{MaxMemoryBytes: 5000, MaxParallel: 1},
+		Ollama: repository.NewOllamaRepository(ollama.URL), Hub: repository.NewHubRepository(r.hub.URL, key),
+		Host: &host{}, Upstream: repository.NewUpstreamRepository()})
+	if err := w.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ws := httptest.NewServer(WorkerRoutes(handler.NewWorkerHandler(w)))
+	defer ws.Close()
+	call := func(model string) int {
+		code, _, _ := do(t, "POST", ws.URL+"/v1/chat/completions", key, `{"model":"`+model+`"}`)
+		return code
+	}
+	if code := call("big"); code != 404 {
+		t.Errorf("model over the memory limit: %d", code)
+	}
+	if code := call("absent"); code != 404 {
+		t.Errorf("model that isn't installed: %d", code)
+	}
+	first := make(chan int)
+	go func() { first <- call("small") }()
+	<-blocked
+	if code := call("small"); code != 429 {
+		t.Errorf("second request at once: %d", code)
+	}
+	close(release)
+	if code := <-first; code != 200 {
+		t.Errorf("first request: %d", code)
+	}
+}
+
+func TestDownloadChecksChecksum(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "tampered") }))
+	defer s.Close()
+	path := filepath.Join(t.TempDir(), "f")
+	if err := repository.Download(context.Background(), s.URL, path, strings.Repeat("0", 64)); err == nil {
+		t.Fatal("accepted a wrong checksum")
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("kept the bad file")
+	}
+}

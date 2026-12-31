@@ -1,0 +1,23 @@
+services:
+  hub:
+    build: .
+    restart: unless-stopped
+    user: "${HIVE_UID}:${HIVE_GID}"
+    environment:
+      HIVE_CONTAINER: "1"
+      HIVE_LISTEN: ":11600"
+      HIVE_CONFIG: /etc/hive/hive.yaml
+      HIVE_KEYS: /var/lib/hive/keys.json
+    ports:
+      # Tailscale address only: Docker-published ports bypass UFW.
+      - "${HIVE_BIND:?run through ./hive}:11600:11600"
+    volumes:
+      - ./config:/etc/hive:ro
+      - ./data/hub:/var/lib/hive
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

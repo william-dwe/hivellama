@@ -1,0 +1,45 @@
+# A Linux worker and its Ollama. Run through `./hive worker ...`.
+# Both use the host network: Ollama stays on the host's loopback, and the worker
+# listens on the host's Tailscale address.
+name: hivellama-worker
+services:
+  ollama:
+    image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      OLLAMA_HOST: 127.0.0.1:11501
+      OLLAMA_MODELS: /models
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "${HIVE_PARALLEL:-2}"
+    volumes:
+      - ./data/ollama:/models
+    security_opt: [no-new-privileges:true]
+    # A hard cap for CPU use, for example 8g. 0 means none.
+    mem_limit: "${HIVE_OLLAMA_MEM:-0}"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  worker:
+    build: .
+    command: ["worker", "up"]
+    restart: unless-stopped
+    network_mode: host
+    depends_on: [ollama]
+    user: "${HIVE_UID}:${HIVE_GID}"
+    environment:
+      HIVE_HOME: /var/lib/hive
+      HIVE_OLLAMA: http://127.0.0.1:11501
+      HIVE_ADDRESS: "${HIVE_BIND:?run through ./hive}"
+      OLLAMA_MODELS: /models
+    volumes:
+      - ./data/worker:/var/lib/hive
+      - ./data/ollama:/models:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

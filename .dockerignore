@@ -1,0 +1,5 @@
+.git
+bin
+data
+config/hive.yaml
+*.key

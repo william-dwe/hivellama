@@ -1,0 +1,97 @@
+package entity
+
+import (
+	"net/netip"
+	"regexp"
+	"time"
+)
+
+type InstalledModel struct {
+	Name string `json:"name"`
+	Size uint64 `json:"size"`
+}
+
+// Report is what a worker sends at each check-in.
+type Report struct {
+	Name          string            `json:"name"`
+	Address       string            `json:"address"` // tailnet ip:port
+	RAMBytes      uint64            `json:"ram_bytes"`
+	FreeDiskBytes uint64            `json:"free_disk_bytes"`
+	OllamaVersion string            `json:"ollama_version"`
+	Installed     []InstalledModel  `json:"installed"`
+	Loaded        []string          `json:"loaded"`
+	Pulling       map[string]string `json:"pulling,omitempty"` // model -> progress or error
+	Draining      bool              `json:"draining"`
+	Limits
+}
+
+// Limits is how much a worker's owner is willing to share; 0 means no limit.
+// The worker enforces them itself, and reports them so the hub can plan.
+type Limits struct {
+	MaxMemoryBytes uint64 `json:"max_memory_bytes"` // largest model accepted
+	MaxDiskBytes   uint64 `json:"max_disk_bytes"`   // all downloaded models together
+	MaxParallel    int    `json:"max_parallel"`     // requests at once
+}
+
+// FitsMemory allows a fifth on top of the model's file size for running it.
+func FitsMemory(size, limit uint64) bool { return limit == 0 || size+size/5 <= limit }
+
+type Assignment struct {
+	Name       string    `json:"name"`
+	Type       ModelType `json:"type"`
+	KeepLoaded bool      `json:"keep_loaded"`
+}
+
+type CheckinReply struct {
+	Models []Assignment `json:"models"`
+}
+
+type Worker struct {
+	Report
+	LastSeen time.Time
+}
+
+// OfflineAfter is three missed check-ins.
+const (
+	CheckinInterval = 10 * time.Second
+	OfflineAfter    = 3 * CheckinInterval
+)
+
+func (w Worker) Online(now time.Time) bool {
+	return !w.Draining && now.Sub(w.LastSeen) <= OfflineAfter
+}
+
+func (w Worker) InstalledSize(model string) (uint64, bool) {
+	for _, m := range w.Installed {
+		if CanonicalName(m.Name) == CanonicalName(model) {
+			return m.Size, true
+		}
+	}
+	return 0, false
+}
+
+// UsedDisk is what the downloaded models take.
+func (w Worker) UsedDisk() (n uint64) {
+	for _, m := range w.Installed {
+		n += m.Size
+	}
+	return n
+}
+
+func (w Worker) HasLoaded(model string) bool {
+	for _, n := range w.Loaded {
+		if CanonicalName(n) == CanonicalName(model) {
+			return true
+		}
+	}
+	return false
+}
+
+var workerName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+func ValidWorkerName(name string) bool { return workerName.MatchString(name) }
+
+var tailnet = netip.MustParsePrefix("100.64.0.0/10")
+
+// IsTailnet reports whether addr is a Tailscale IPv4 address.
+func IsTailnet(addr netip.Addr) bool { return tailnet.Contains(addr.Unmap()) }

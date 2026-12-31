@@ -1,0 +1,6 @@
+# Models and the workers that should serve them. Changes apply without a restart.
+# Worker names are the ones given to `./hive hub add-worker`.
+models:
+  # qwen3-coder:30b:  { type: chat,      workers: [personal-macbook], size_gb: 19 }
+  # nomic-embed-text: { type: embedding, workers: [personal-macbook], keep_loaded: true }
+  # nimble:           { type: systemone, workers: [vps] }

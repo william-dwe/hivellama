@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Entry point on Linux: the hub and workers both run in Docker.
+# On a Mac, use the ready-built worker program from the hub instead.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")"
+
+die() { echo "hive: $*" >&2; exit 1; }
+
+ts() {
+  if command -v tailscale >/dev/null; then tailscale "$@"
+  else /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"; fi
+}
+
+compose() {
+  local ip
+  ip=$(ts ip -4 | head -n1) || die "no Tailscale address: is Tailscale up?"
+  HIVE_BIND="$ip" HIVE_UID="$(id -u)" HIVE_GID="$(id -g)" docker compose "$@"
+}
+
+worker_compose() {
+  local files=(-f compose.worker.yml)
+  [ "${HIVE_GPU:-0}" = 1 ] && files+=(-f compose.gpu.yml)
+  compose "${files[@]}" "$@"
+}
+
+case "${1:-}" in
+  hub)
+    case "${2:-}" in
+      up)
+        [ -f config/hive.yaml ] || { cp config/hive.example.yaml config/hive.yaml; echo "Created config/hive.yaml: edit it to assign models."; }
+        mkdir -p data/hub && chmod 700 data/hub
+        compose up -d --build
+        compose port hub 11600
+        ;;
+      down) compose down ;;
+      logs) compose logs -f hub ;;
+      add-worker)
+        compose exec -T hub /hive "${@:1}"
+        url="http://$(compose port hub 11600)"
+        printf '\nOn a Mac (asks for the key above twice):\n  curl -fu %s %s/hive/download/darwin-arm64 -o hive && chmod +x hive\n  ./hive worker up --hub %s --name %s\n' "$3" "$url" "$url" "$3"
+        ;;
+      remove-worker|client-key|admin-key)
+        compose exec -T hub /hive "${@:1}" ;;
+      *) die "usage: ./hive hub up|down|logs|add-worker <name>|remove-worker <name>|client-key|admin-key" ;;
+    esac
+    ;;
+  worker)
+    [ "$(uname)" = Linux ] || die "on a Mac, download the worker from the hub (see README)"
+    mkdir -p data/worker data/ollama && chmod 700 data/worker
+    case "${2:-}" in
+      up)
+        if ts serve status --json 2>/dev/null | grep -Eq '(localhost|127\.0\.0\.1):11501'; then
+          die "a Tailscale Serve rule exposes Ollama's port 11501: remove it first"
+        fi
+        worker_compose build worker
+        # Saves the settings, asking for the key the first time.
+        worker_compose run --rm --no-deps worker worker config "${@:3}"
+        worker_compose up -d
+        ;;
+      down) worker_compose down ;;
+      logs) worker_compose logs -f ;;
+      *) die "usage: ./hive worker up [--hub URL --name NAME --max-memory GB ...]|down|logs" ;;
+    esac
+    ;;
+  *) die "usage: ./hive hub ... | ./hive worker ..." ;;
+esac

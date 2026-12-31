@@ -1,0 +1,142 @@
+package repository
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/william-dwe/hivellama/internal/entity"
+)
+
+// OllamaRepository is the worker's view of its local Ollama.
+type OllamaRepository interface {
+	Version(ctx context.Context) (string, error)
+	Installed(ctx context.Context) ([]entity.InstalledModel, error)
+	Loaded(ctx context.Context) ([]string, error)
+	Pull(ctx context.Context, model string, progress func(status string, total uint64)) error
+	KeepLoaded(ctx context.Context, model string, t entity.ModelType) error
+}
+
+type OllamaRepositoryImpl struct {
+	base   string
+	client *http.Client
+}
+
+func NewOllamaRepository(base string) *OllamaRepositoryImpl {
+	return &OllamaRepositoryImpl{base: base, client: NewHTTPClient(0)}
+}
+
+func (r *OllamaRepositoryImpl) call(ctx context.Context, method, path string, in any) (*http.Response, error) {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return nil, err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, r.base+path, body)
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+		res.Body.Close()
+		return nil, fmt.Errorf("ollama %s: %s: %s", path, res.Status, bytes.TrimSpace(msg))
+	}
+	return res, nil
+}
+
+func (r *OllamaRepositoryImpl) get(ctx context.Context, path string, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	res, err := r.call(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	return json.NewDecoder(res.Body).Decode(out)
+}
+
+func (r *OllamaRepositoryImpl) Version(ctx context.Context) (string, error) {
+	var out struct{ Version string }
+	err := r.get(ctx, "/api/version", &out)
+	return out.Version, err
+}
+
+func (r *OllamaRepositoryImpl) Installed(ctx context.Context) ([]entity.InstalledModel, error) {
+	var out struct{ Models []entity.InstalledModel }
+	err := r.get(ctx, "/api/tags", &out)
+	return out.Models, err
+}
+
+func (r *OllamaRepositoryImpl) Loaded(ctx context.Context) ([]string, error) {
+	var out struct{ Models []struct{ Name string } }
+	if err := r.get(ctx, "/api/ps", &out); err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(out.Models))
+	for _, m := range out.Models {
+		names = append(names, m.Name)
+	}
+	return names, nil
+}
+
+func (r *OllamaRepositoryImpl) Pull(ctx context.Context, model string, progress func(string, uint64)) error {
+	res, err := r.call(ctx, http.MethodPost, "/api/pull", map[string]any{"model": model})
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	sc := bufio.NewScanner(res.Body)
+	last := ""
+	for sc.Scan() {
+		var line struct {
+			Status, Error    string
+			Total, Completed uint64
+		}
+		if json.Unmarshal(sc.Bytes(), &line) != nil {
+			continue
+		}
+		if line.Error != "" {
+			return errors.New(line.Error)
+		}
+		last = line.Status
+		if line.Total > 0 {
+			progress(fmt.Sprintf("%s %d%%", line.Status, line.Completed*100/line.Total), line.Total)
+		} else {
+			progress(line.Status, 0)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	if last != "success" {
+		return fmt.Errorf("download ended early at %q", last)
+	}
+	return nil
+}
+
+func (r *OllamaRepositoryImpl) KeepLoaded(ctx context.Context, model string, t entity.ModelType) error {
+	path, in := "/api/generate", map[string]any{"model": model, "keep_alive": -1}
+	if t == entity.TypeEmbedding {
+		path, in["input"] = "/api/embed", "warm"
+	}
+	res, err := r.call(ctx, http.MethodPost, path, in)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	_, err = io.Copy(io.Discard, res.Body)
+	return err
+}
