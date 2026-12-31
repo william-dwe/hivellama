@@ -47,9 +47,14 @@ func (u *HubUsecaseImpl) Overview() (entity.Overview, error) {
 			o.Workers = append(o.Workers, entity.WorkerView{Name: name, State: entity.WorkerNeverSeen})
 			continue
 		}
+		use := w.MemoryUse
+		if !use.Valid() {
+			use = nil
+		}
 		o.Workers = append(o.Workers, entity.WorkerView{Name: name, State: state(w, now), WorkerDetails: &entity.WorkerDetails{
 			LastSeen: w.LastSeen.UTC().Truncate(time.Second), Address: w.Address, OllamaVersion: w.OllamaVersion,
-			RAMBytes: w.RAMBytes, FreeDiskBytes: w.FreeDiskBytes, Limits: w.Limits,
+			RAMBytes: w.RAMBytes, FreeDiskBytes: w.FreeDiskBytes, FreeDiskUnknown: w.FreeDiskUnknown, Limits: w.Limits,
+			MemoryUse: use, Downloading: w.Downloading(),
 			Installed: append([]entity.InstalledModel{}, w.Installed...), Loaded: append([]string{}, w.Loaded...),
 			InFlight: running[name],
 		}})
@@ -107,7 +112,7 @@ func (u *HubUsecaseImpl) assignment(m entity.Model, w entity.Worker) (entity.Ass
 		if entity.CanonicalName(name) != entity.CanonicalName(m.Name) {
 			continue
 		}
-		if reason, ok := strings.CutPrefix(p, "failed: "); ok {
+		if reason, ok := strings.CutPrefix(p, entity.PullFailed); ok {
 			failed = reason
 		} else {
 			progress = p

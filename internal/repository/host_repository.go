@@ -20,7 +20,11 @@ import (
 // HostRepository answers questions about the machine the worker runs on.
 type HostRepository interface {
 	RAMBytes() uint64
-	FreeDiskBytes() uint64
+	// MemoryUsedBytes leaves out file cache, which the system gives back on demand.
+	MemoryUsedBytes(ctx context.Context) (n uint64, known bool)
+	// FreeDiskBytes is what is left on the disk that holds the models; known is
+	// false when it could not be read.
+	FreeDiskBytes() (n uint64, known bool)
 	// Exposure says how Ollama on port can be reached from other machines, or "".
 	Exposure(ctx context.Context, port string) string
 }
@@ -54,7 +58,69 @@ func (HostRepositoryImpl) RAMBytes() uint64 {
 	return 0
 }
 
-func (r HostRepositoryImpl) FreeDiskBytes() uint64 {
+// MemoryUsedBytes reads the whole device, also from inside a container.
+func (HostRepositoryImpl) MemoryUsedBytes(ctx context.Context) (uint64, bool) {
+	if runtime.GOOS == "darwin" {
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "/usr/bin/vm_stat").Output()
+		if err != nil {
+			return 0, false
+		}
+		return UsedFromVMStat(string(out))
+	}
+	b, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0, false
+	}
+	return UsedFromMeminfo(string(b))
+}
+
+// UsedFromVMStat counts what Activity Monitor calls Memory Used: app memory
+// (anonymous pages, less those marked purgeable), wired memory, and what the
+// compressor occupies. File-backed pages and free pages are not in it.
+func UsedFromVMStat(out string) (uint64, bool) {
+	_, rest, _ := strings.Cut(out, "page size of ")
+	size, _, _ := strings.Cut(rest, " ")
+	page, err := strconv.ParseUint(size, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	pages := map[string]uint64{}
+	for _, line := range strings.Split(out, "\n") {
+		name, value, _ := strings.Cut(line, ":")
+		if n, err := strconv.ParseUint(strings.TrimSuffix(strings.TrimSpace(value), "."), 10, 64); err == nil {
+			pages[name] = n
+		}
+	}
+	// A line that is missing would silently lower the result.
+	for _, name := range []string{"Anonymous pages", "Pages purgeable", "Pages wired down", "Pages occupied by compressor"} {
+		if _, ok := pages[name]; !ok {
+			return 0, false
+		}
+	}
+	anonymous, purgeable := pages["Anonymous pages"], pages["Pages purgeable"]
+	app := anonymous - min(anonymous, purgeable)
+	return (app + pages["Pages wired down"] + pages["Pages occupied by compressor"]) * page, true
+}
+
+// UsedFromMeminfo is MemTotal less MemAvailable, the kernel's own estimate of
+// what programs can still get, file cache included.
+func UsedFromMeminfo(info string) (uint64, bool) {
+	kb := map[string]uint64{}
+	for _, line := range strings.Split(info, "\n") {
+		if f := strings.Fields(line); len(f) > 1 {
+			kb[f[0]], _ = strconv.ParseUint(f[1], 10, 64)
+		}
+	}
+	total, available := kb["MemTotal:"], kb["MemAvailable:"]
+	if available == 0 || available > total {
+		return 0, false
+	}
+	return (total - available) * 1024, true
+}
+
+func (r HostRepositoryImpl) FreeDiskBytes() (uint64, bool) {
 	dir := r.modelsDir
 	if dir == "" {
 		dir = os.Getenv("OLLAMA_MODELS")
@@ -72,9 +138,9 @@ func (r HostRepositoryImpl) FreeDiskBytes() uint64 {
 	}
 	var st syscall.Statfs_t
 	if syscall.Statfs(dir, &st) != nil {
-		return 0
+		return 0, false
 	}
-	return uint64(st.Bavail) * uint64(st.Bsize)
+	return uint64(st.Bavail) * uint64(st.Bsize), true
 }
 
 // Exposure tries every non-loopback address, and looks for a Tailscale Serve

@@ -3,7 +3,9 @@ package usecase
 import (
 	"context"
 	"log/slog"
+	"math"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -36,6 +38,7 @@ type WorkerConfig struct {
 	Hub      repository.HubRepository
 	Host     repository.HostRepository
 	Upstream repository.UpstreamRepository
+	Now      func() time.Time // nil: the clock
 }
 
 const (
@@ -46,6 +49,7 @@ const (
 type WorkerUsecaseImpl struct {
 	WorkerConfig
 	exposed atomic.Bool
+	memory  []memoryReading // only Sync uses it
 
 	mu      sync.Mutex
 	pulling map[string]string
@@ -58,6 +62,9 @@ type WorkerUsecaseImpl struct {
 }
 
 func NewWorkerUsecase(c WorkerConfig) *WorkerUsecaseImpl {
+	if c.Now == nil {
+		c.Now = time.Now
+	}
 	return &WorkerUsecaseImpl{WorkerConfig: c, pulling: map[string]string{}, failed: map[string]time.Time{}, warmed: map[string]time.Time{}, unused: map[string]time.Time{}}
 }
 
@@ -113,8 +120,45 @@ func (u *WorkerUsecaseImpl) admit(model string) (func(), error) {
 	}, nil
 }
 
+type memoryReading struct {
+	at   time.Time
+	used uint64
+}
+
+// readMemory takes one reading and forgets the ones outside the window. Check-ins
+// are not exactly 10 seconds apart, so the window has some slack; without it the
+// readings kept would hardly ever cover the full 5 minutes.
+func (u *WorkerUsecaseImpl) readMemory(ctx context.Context) {
+	// Round drops Go's monotonic clock, which stands still while a Mac sleeps.
+	now := u.Now().Round(0)
+	u.memory = slices.DeleteFunc(u.memory, func(m memoryReading) bool {
+		age := now.Sub(m.at)
+		return age < 0 || age > entity.MemoryWindow+entity.CheckinInterval*3/2
+	})
+	if used, ok := u.Host.MemoryUsedBytes(ctx); ok {
+		u.memory = append(u.memory, memoryReading{now, used})
+	}
+}
+
+// memoryUse averages the readings, or returns nil without any.
+func (u *WorkerUsecaseImpl) memoryUse(total uint64) *entity.MemoryUse {
+	if len(u.memory) == 0 || total == 0 {
+		return nil
+	}
+	sum := 0.0
+	for _, m := range u.memory {
+		sum += float64(m.used)
+	}
+	percent := sum / float64(len(u.memory)) / float64(total) * 100
+	covered := min(u.Now().Round(0).Sub(u.memory[0].at), entity.MemoryWindow)
+	return &entity.MemoryUse{AveragePercent: math.Round(percent*10) / 10, Seconds: int(covered.Seconds())}
+}
+
 func (u *WorkerUsecaseImpl) report(ctx context.Context) (entity.Report, error) {
-	r := entity.Report{Name: u.Name, Address: u.Address, RAMBytes: u.Host.RAMBytes(), FreeDiskBytes: u.Host.FreeDiskBytes(), Limits: u.Limits}
+	r := entity.Report{Name: u.Name, Address: u.Address, RAMBytes: u.Host.RAMBytes(), Limits: u.Limits}
+	free, known := u.Host.FreeDiskBytes()
+	r.FreeDiskBytes, r.FreeDiskUnknown = free, !known
+	r.MemoryUse = u.memoryUse(r.RAMBytes)
 	var err error
 	if r.OllamaVersion, err = u.Ollama.Version(ctx); err != nil {
 		return r, err
@@ -139,6 +183,7 @@ func (u *WorkerUsecaseImpl) report(ctx context.Context) (entity.Report, error) {
 }
 
 func (u *WorkerUsecaseImpl) Sync(ctx context.Context) error {
+	u.readMemory(ctx)
 	// Checked every time: someone may expose Ollama while the worker runs.
 	why := u.Host.Exposure(ctx, u.OllamaPort)
 	u.exposed.Store(why != "")
