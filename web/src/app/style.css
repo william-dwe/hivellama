@@ -233,3 +233,71 @@ select:disabled { opacity: .55; }
 .facts dt { opacity: 0.65; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .countdown { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hint { font-size: 12px; font-weight: 400; }
+
+/* One model */
+.top h1, .any-length { overflow-wrap: anywhere; }
+.back { align-self: flex-start; }
+.specs { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 1rem; margin: 0; }
+.specs dt { font-size: 12px; color: var(--muted); }
+.specs dd { margin: .15rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.specs ~ .chips { margin-top: 1rem; }
+.model-workers td { white-space: normal; overflow-wrap: anywhere; }
+.model-workers td:last-child { white-space: nowrap; }
+.model-workers .badge { margin: .15rem 0; }
+@media (max-width: 60rem) {
+  .specs { grid-template-columns: repeat(auto-fill, minmax(6.75rem, 1fr)); }
+  .model-workers :is(th, td) { padding-inline: .3rem; }
+}
+
+/* Memory and disk of a worker: the same lines in the same order. */
+/* Long names wrap, so that the whole table fits beside the sidebar. */
+.workers td { white-space: normal; overflow-wrap: anywhere; }
+.workers td:first-child { min-width: 9.2rem; max-width: 9.2rem; }
+.workers td:nth-child(2) { min-width: 7.5rem; max-width: 8rem; }
+.workers td:nth-child(5) { min-width: 7rem; max-width: 9rem; }
+.share { width: 9rem; white-space: nowrap; }
+.share progress { width: 100%; }
+.share .no-bar { height: 6px; margin: .3rem 0; }
+
+/* Commands to run on a device */
+.steps { display: flex; flex-direction: column; gap: .75rem; margin: .75rem 0 0; padding-left: 1.4rem; }
+.steps li::marker { color: var(--muted); font-weight: 600; }
+.command { margin-top: .35rem; max-width: 42rem; }
+.command .secret { min-width: 0; padding: .35rem .35rem .35rem .85rem; border-radius: 14px; background: var(--inset);
+  border: 1px solid var(--border); }
+.command .secret code { flex: 1; min-width: 0; padding: .25rem 0; background: none; border: 0; }
+
+/* The map of the hub and its workers. Rows are 44px and links 88px wide, as in HiveMap.tsx. */
+.hive-map { position: relative; container-type: inline-size; }
+.map { display: flex; align-items: center; justify-content: center; }
+.hub { display: flex; align-items: center; gap: .5rem; flex: none; padding: .75rem 1rem; border-radius: 16px;
+  background: var(--surface); border: 2px solid var(--muted); }
+.map > p { padding-left: 1rem; }
+.nodes { flex: 0 1 17rem; min-width: 0; }
+.branch { position: relative; display: flex; align-items: center; height: 44px; }
+.node { display: flex; align-items: center; justify-content: space-between; gap: .5rem; width: 100%; min-width: 0; height: 36px;
+  padding: 0 .4rem 0 .75rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--muted); }
+.node > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.node .badge { flex: none; }
+.links { width: 88px; height: auto; fill: none; stroke: var(--muted); stroke-width: 2; }
+.links [data-state=draining] { stroke-dasharray: 5 4; }
+.links [data-state=offline], .links [data-state=never_seen] { stroke-dasharray: 0 74 26; opacity: .6; }
+.branch[data-state=offline] .node, .branch[data-state=never_seen] .node { border-style: dashed; background: none; color: var(--muted); }
+
+@container (max-width: 46rem) {
+  .map { flex-direction: column; align-items: stretch; }
+  .links { display: none; }
+  .hub { order: -1; align-self: flex-start; }
+  .map > p { padding: .75rem 0 0; }
+  .nodes { flex: none; padding-left: 3.25rem; }
+  /* The line down from the hub, then across to the worker. */
+  .branch::before, .branch::after { content: ""; position: absolute; left: -2rem; }
+  .branch::before { top: 0; bottom: 0; border-left: 2px solid var(--muted); }
+  .nodes:last-child .branch:last-child::before { bottom: 50%; }
+  .branch::after { top: calc(50% - 1px); width: 2rem; border-top: 2px solid var(--muted); }
+  .branch[data-state=draining]::after { border-top-style: dashed; }
+  .branch[data-state=offline]::after, .branch[data-state=never_seen]::after { left: -1.1rem; width: .5rem; opacity: .6; }
+}

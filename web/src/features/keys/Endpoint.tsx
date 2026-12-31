@@ -1,18 +1,21 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { call, type Access, type Key, type NewKey } from '../../shared/api/api'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { ApiError, call, type Access, type Key, type NewKey } from '../../shared/api/api'
 import { ask } from '../../shared/ui/confirm'
-import { copy } from '../../shared/lib/clipboard'
+import { Dialog } from '../../shared/ui/Dialog'
 import { Icon } from '../../shared/ui/icons'
+import { Secret } from '../../shared/ui/Secret'
 
 const ACCESS: Record<Access, string> = { inference: 'Use models', viewer: 'Read overview' }
 
 export function Endpoint({ run }: { run: (action: () => Promise<void>) => Promise<boolean> }) {
   const [keys, setKeys] = useState<Key[]>([])
-  const [name, setName] = useState('')
-  const [access, setAccess] = useState<Access>('inference')
+  const [adding, setAdding] = useState(false)
+  const opener = useRef<HTMLButtonElement>(null)
 
   const load = useCallback(() => run(async () => setKeys((await call<{ keys: Key[] }>('GET', '/keys')).keys)), [run])
   useEffect(() => void load(), [load])
+  // Runs once the popup is gone: until then the button cannot take the focus.
+  useEffect(() => (adding ? () => opener.current?.focus() : undefined), [adding])
 
   async function change(action: () => Promise<unknown>) {
     const worked = await run(async () => void (await action()))
@@ -22,9 +25,19 @@ export function Endpoint({ run }: { run: (action: () => Promise<void>) => Promis
 
   const path = (key: Key) => `/keys/${encodeURIComponent(key.name)}`
 
-  async function add(event: FormEvent) {
-    event.preventDefault()
-    if (await change(() => call<NewKey>('POST', '/keys', { name: name.trim(), access }))) setName('')
+  // add resolves with what went wrong, for the popup to show; run only handles a lost session.
+  async function add(name: string, access: Access) {
+    let problem = ''
+    const signedIn = await run(async () => {
+      try {
+        await call<NewKey>('POST', '/keys', { name, access })
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) throw err
+        problem = (err as Error).message
+      }
+    })
+    if (signedIn) await load()
+    return problem
   }
 
   async function replace(k: Key) {
@@ -72,14 +85,9 @@ export function Endpoint({ run }: { run: (action: () => Promise<void>) => Promis
             <h2 className="with-icon"><Icon name="key" />API keys</h2>
             <p className="muted">"Read overview" is for another tool's page, such as Butler's.</p>
           </div>
-          <form className="inline-form" onSubmit={add}>
-            <input value={name} onChange={e => setName(e.target.value)} required maxLength={63} aria-label="New key name"
-              placeholder="new-key-name" pattern="[a-z0-9][a-z0-9\-]*" title="lowercase letters, digits and dashes" />
-            <select aria-label="Permission of the new key" value={access} onChange={e => setAccess(e.target.value as Access)}>
-              {Object.entries(ACCESS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-            <button className="btn primary"><Icon name="plus" />Create key</button>
-          </form>
+          <button ref={opener} type="button" className="btn primary" onClick={() => setAdding(true)}>
+            <Icon name="plus" />Create key
+          </button>
         </div>
         {keys.map(k => (
           <div key={k.name} className={k.enabled ? 'key-row' : 'key-row off'}>
@@ -104,30 +112,78 @@ export function Endpoint({ run }: { run: (action: () => Promise<void>) => Promis
           </div>
         ))}
       </section>
+
+      {adding && (
+        <Dialog label="Create key" onClose={() => setAdding(false)}>
+          <KeyForm onSave={add} onClose={() => setAdding(false)}
+            onLateError={text => void run(() => Promise.reject(new Error(text)))} />
+        </Dialog>
+      )}
     </>
   )
 }
 
-export function Secret({ value, visible = false, copyLabel = 'Copy' }: { value: string; visible?: boolean; copyLabel?: string }) {
-  const [shown, setShown] = useState(visible)
-  const [note, setNote] = useState('')
+type KeyFormProps = {
+  onSave: (name: string, access: Access) => Promise<string>
+  onClose: () => void
+  onLateError: (text: string) => void // the popup was closed before the answer came
+}
+
+function KeyForm({ onSave, onClose, onLateError }: KeyFormProps) {
+  const [name, setName] = useState('')
+  const [access, setAccess] = useState<Access>('inference')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  const open = useRef(false)
+  useEffect(() => {
+    open.current = true
+    return () => { open.current = false }
+  }, [])
+
+  function refuse(text: string) {
+    setError(text)
+    field.current?.focus()
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    setError('')
+    const problem = await onSave(name.trim(), access)
+    if (!open.current) {
+      if (problem) onLateError(`Create key "${name.trim()}": ${problem}`)
+      return
+    }
+    if (!problem) return onClose()
+    setBusy(false)
+    refuse(problem)
+  }
+
   return (
-    <div className="secret">
-      <code>{shown ? value : `${value.slice(0, 9)}${'•'.repeat(12)}${value.slice(-4)}`}</code>
-      {!visible && (
-        <button type="button" className="btn ghost icon" aria-label={shown ? 'Hide' : 'Show'} title={shown ? 'Hide' : 'Show'}
-          onClick={() => setShown(!shown)}><Icon name="eye" /></button>
-      )}
-      <button type="button" className="btn ghost icon" aria-label={copyLabel} title={copyLabel}
-        onClick={async () => {
-          const done = await copy(value)
-          if (!done) setShown(true)
-          setNote(done ? 'copied' : 'select and copy it by hand')
-          setTimeout(() => setNote(''), 2500)
-        }}>
-        <Icon name="copy" />
-      </button>
-      {note && <span className="muted">{note}</span>}
-    </div>
+    <form className="stack" onSubmit={save}>
+      <h3>Create key</h3>
+      {error && <p className="alert" role="alert">{error}</p>}
+      <label className="field">Name
+        {/* The browser's own message goes away by itself, so the popup shows it instead. */}
+        <input ref={field} autoFocus value={name} onChange={e => setName(e.target.value)} required maxLength={63}
+          placeholder="new-key-name" pattern="[a-z0-9][a-z0-9\-]*" title="lowercase letters, digits and dashes"
+          autoComplete="off" autoCapitalize="none" spellCheck={false}
+          onInvalid={e => {
+            e.preventDefault()
+            refuse(name ? 'Use only lowercase letters, digits and dashes, and do not start with a dash.' : 'Enter a name.')
+          }} />
+      </label>
+      <label className="field">Permission
+        <select value={access} onChange={e => setAccess(e.target.value as Access)}>
+          {Object.entries(ACCESS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      <div className="buttons">
+        <button type="button" className="btn secondary" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={busy}>Create key</button>
+      </div>
+    </form>
   )
 }

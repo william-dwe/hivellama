@@ -1,20 +1,18 @@
 import { useEffect } from 'react'
-import type { Model, ModelType, UsageTotal } from '../../shared/api/api'
+import type { Model, ModelType } from '../../shared/api/api'
 import { Badge } from '../../shared/ui/Badge'
-import { speed } from '../../shared/lib/format'
 import { Icon } from '../../shared/ui/icons'
-import { TYPES } from './types'
+import { benchmarks, context, modelAddress, TYPES } from './types'
 
 type Props = {
   models: Model[]
-  totals: UsageTotal[]
   focus: string // the type to scroll to
   onAdd: (type: ModelType) => void
   onEdit: (m: Model) => void
   onRemove: (m: Model) => void
 }
 
-export function Models({ models, totals, focus, onAdd, onEdit, onRemove }: Props) {
+export function Models({ models, focus, onAdd, onEdit, onRemove }: Props) {
   useEffect(() => {
     document.getElementById(`type-${focus}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [focus])
@@ -38,13 +36,12 @@ export function Models({ models, totals, focus, onAdd, onEdit, onRemove }: Props
               <div className="table-wrap">
                 <table>
                   <thead>
-                    <tr><th>Model</th><th>Speed</th><th>Keep loaded</th><th>Available</th><th>Workers</th><th aria-label="Actions" /></tr>
+                    <tr><th>Model</th><th>Keep loaded</th><th>Available</th><th>Workers</th><th aria-label="Actions" /></tr>
                   </thead>
                   <tbody>
                     {group.map(m => (
                       <tr key={m.name}>
-                        <td><strong>{m.name}</strong><Details m={m} /></td>
-                        <td>{speed(totals.filter(t => t.model === m.name))}</td>
+                        <td><strong><a href={modelAddress(m.name)}>{m.name}</a></strong><Details m={m} /></td>
                         <td>{m.keep_loaded ? 'yes' : 'no'}</td>
                         <td><span className={`badge ${m.available ? 'good' : 'bad'}`}>{m.available ? 'yes' : 'no'}</span></td>
                         <td>
@@ -83,18 +80,17 @@ function Details({ m }: { m: Model }) {
   const facts = [
     d?.parameter_size && `${d.parameter_size} parameters`,
     d?.quantization,
-    d?.context_length ? `${Math.round(d.context_length / 1024)}k context` : '',
+    d?.context_length ? `${context(d.context_length)} context` : '',
     size,
   ].filter(Boolean)
-  // Names with a slash come from elsewhere than Ollama's library.
-  const library = m.name.includes('/') ? '' : m.name.split(':')[0]
+  const library = benchmarks(m.name)
   return (
     <>
       <div className="muted">{facts.join(' · ') || 'details appear once a worker has it'}</div>
       <div className="chips">
         {d?.capabilities?.map(c => <span key={c} className="chip">{c}</span>)}
         {library && (
-          <a className="chip link" href={`https://ollama.com/library/${encodeURIComponent(library)}`} target="_blank" rel="noreferrer">
+          <a className="chip link" href={library} target="_blank" rel="noreferrer">
             Benchmarks on Ollama ↗
           </a>
         )}

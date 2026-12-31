@@ -257,6 +257,8 @@ to let the vision adapter know what a model can read.
 - `GET /dashboard`: written in React and TypeScript under `web/`, built with Vite and embedded in
   the binary. It holds no data until signed in, and fetches nothing from elsewhere.
 - Pages: Endpoint & Keys, Hive Workers, Models, Adapters, Usage, Settings.
+  Each model has its own page at `/dashboard#/model/<name>`, with the name percent-encoded
+  (`#/model/qwen3%3A0.6b`).
 - Workers report model names and error text, so the page renders them as text only, never as
   HTML, under `Content-Security-Policy: default-src 'self'`.
 
