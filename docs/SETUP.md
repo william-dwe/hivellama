@@ -1,0 +1,137 @@
+# Setup reference
+
+The [README](../README.md) has the quick start with the guided setup, `./hive`. This page has the same
+steps as commands, and the details.
+
+## Setting up with commands
+
+First get the code on each device:
+
+```bash
+git clone https://github.com/william-dwe/hivellama && cd hivellama
+```
+
+On the hub's machine:
+
+```bash
+./hive hub up           # builds and starts it, then prints its address and port
+./hive hub admin-key    # for your first sign-in at http://<hub>:11600/dashboard
+```
+
+On a worker, with the hub's Tailscale address for `<hub>`:
+
+```bash
+./hive worker up --hub 'http://<hub>:11600' --name my-mac
+```
+
+On Linux with an NVIDIA GPU:
+
+```bash
+HIVE_GPU=1 ./hive worker up --hub 'http://<hub>:11600' --name my-linux-box
+```
+
+At the key prompt, paste the worker's key, or press Enter to approve the device in the dashboard. Then
+give the worker a model: **Models** > **Add model** in the dashboard. To start a worker again later,
+`./hive worker up` is enough (with `HIVE_GPU=1` again for the GPU).
+
+## Hub commands
+
+Run them on the hub's machine, in the `hivellama` folder.
+
+| Command | Does |
+|---|---|
+| `./hive hub up` | Builds and starts the hub, and prints the address it listens on |
+| `./hive hub down` | Stops it |
+| `./hive hub logs` | Follows its log |
+| `./hive hub add-worker my-mac` | Prints that worker's key, once |
+| `./hive hub remove-worker my-mac` | Revokes that worker's key |
+| `./hive hub client-key` | The key for your tools |
+| `./hive hub admin-key` | The key for the first sign-in to the dashboard |
+| `./hive hub viewer-key` | A read-only key, for other tools' pages |
+
+Sign in once with the admin key and set a password in **Settings**. If you forget the password,
+sign in with the admin key again.
+
+A client in a container on the hub's own Docker network uses the hub container's name instead of the
+Tailscale address.
+
+## The model list
+
+Assign models in the dashboard or in `config/hive.yaml`, which `./hive hub up` creates from
+[`config/hive.example.yaml`](../config/hive.example.yaml).
+
+The hub keeps its own list (`data/hub/models.yaml`), first copied from `hive.yaml`. Dashboard
+changes stay, restarts and rebuilds included, until the models in `hive.yaml` change: then that file
+replaces the whole list, and the old one is kept as `models.yaml.bak`.
+[ADMIN.md](ADMIN.md#where-model-assignments-live) has the full rules.
+
+Fill in a model's size (`size_gb`) if you can. Without it the hub can't check memory and free disk
+space before the download starts, and the download [can fill the disk](#sharing-limits).
+
+## Giving a worker its key
+
+- **Dashboard first:** add the worker under **Hive Workers**, run the command it shows, and paste
+  the key.
+- **Device first:** run `./hive worker up` and press Enter at the key prompt. It prints a link. Open
+  it, sign in to the dashboard and select **Approve**. A request lasts 10 minutes.
+
+Without `--hub` and `--name`, `./hive worker up` asks for them once. The answers are saved in
+`worker.env`, which git ignores. On a Mac, edit that file to change them. On Linux, pass
+`--hub` or `--name` again: the worker's own saved settings come before `worker.env`.
+
+## Worker on a Mac
+
+- The key is saved in `~/.config/hivellama`.
+- The worker downloads a pinned version of Ollama into `~/.hivellama`, checks its checksum, and runs
+  it on `127.0.0.1:11501`. Ollama's log is `~/.hivellama/ollama.log`.
+- It doesn't touch an Ollama you installed yourself, but that one still uses memory while it runs.
+- To use your own Ollama instead, add `--ollama http://127.0.0.1:11434`. Hivellama then never deletes
+  models from it.
+- Ctrl+C stops the worker and the Ollama it runs.
+
+**Update** it after the hub was updated: stop it, then run
+
+```bash
+rm bin/hive-worker && ./hive worker up
+```
+
+This downloads the worker program from the hub again.
+
+## Worker on Linux
+
+The worker and its Ollama run in Docker. Settings and the key are in `data/worker`, models in
+`data/ollama`.
+
+```bash
+./hive worker up      # also rebuilds it, so this is the update after a `git pull`
+./hive worker logs
+./hive worker down
+```
+
+These go before `./hive worker up`. They are not remembered, so give them each time:
+
+| Setting | Does |
+|---|---|
+| `HIVE_GPU=1` | Uses NVIDIA GPUs. Needs the NVIDIA Container Toolkit |
+| `HIVE_OLLAMA_MEM=8g` | A hard cap on Ollama's system memory, not GPU memory |
+| `HIVE_PARALLEL=4` | Requests Ollama runs at once (2). Set it when you change `--max-parallel` |
+
+## Sharing limits
+
+The options are in the [README](../README.md#how-much-a-worker-shares). The worker enforces them; the
+hub only plans around them.
+
+- A model larger than the memory limit is refused. The size counted is its file size plus a fifth.
+- The limit is for each model, not for all together. On Linux, `HIVE_OLLAMA_MEM` caps the total.
+- Without a size filled in, the worker stops a download only when Ollama reports a size over these
+  limits. Nothing compares it with the space really free, so it can fill the disk. Fill in the size,
+  or keep `--max-disk` below the free space.
+- A worker at its request limit answers 429, and the hub tries the next worker.
+
+## Updating the hub
+
+```bash
+git pull && ./hive hub up
+```
+
+Then update the workers. Back up `data/hub` first: it holds the keys and the hub's model list.
