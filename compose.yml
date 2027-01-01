@@ -1,6 +1,9 @@
 services:
   hub:
-    build: .
+    build:
+      context: .
+      args:
+        HIVE_VERSION: "${HIVE_VERSION:-}" # from ./hive
     restart: unless-stopped
     user: "${HIVE_UID}:${HIVE_GID}"
     environment:

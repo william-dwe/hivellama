@@ -130,8 +130,17 @@ hub only plans around them.
 
 ## Updating the hub
 
+To a [release](../CHANGELOG.md), here v1.3.0:
+
 ```bash
-git pull && ./hive hub up
+git fetch --tags && git checkout v1.3.0 && ./hive hub up
 ```
 
-Then update the workers. Back up `data/hub` first: it holds the keys and the hub's model list.
+To the newest code instead, released or not:
+
+```bash
+git checkout main && git pull && ./hive hub up
+```
+
+Then update the workers. The dashboard lists the ones that have another version than the hub, with the
+commands. Back up `data/hub` first: it holds the keys and the hub's model list.

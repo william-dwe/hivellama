@@ -13,8 +13,11 @@ COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 COPY . .
 COPY --from=web /src/internal/handler/dashboard/dist internal/handler/dashboard/dist
-RUN test -f internal/handler/dashboard/dist/app.js && go vet ./... && go build -trimpath -ldflags=-s -o /out/hive ./cmd/hive \
- && GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags=-s -o /out/dist/hive-darwin-arm64 ./cmd/hive
+# The release tag of this source, such as v1.3.0, or what `git describe` says. The
+# build has no git history to ask. Left out, the program says "dev". See docs/RELEASING.md.
+ARG HIVE_VERSION=
+RUN test -f internal/handler/dashboard/dist/app.js && go vet ./... && go build -trimpath -ldflags="-s -X 'github.com/william-dwe/hivellama/internal/entity.linked=$HIVE_VERSION'" -o /out/hive ./cmd/hive \
+ && GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -X 'github.com/william-dwe/hivellama/internal/entity.linked=$HIVE_VERSION'" -o /out/dist/hive-darwin-arm64 ./cmd/hive
 
 FROM scratch
 COPY --from=build /out/hive /hive

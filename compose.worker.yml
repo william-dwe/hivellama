@@ -22,7 +22,10 @@ services:
       options: { max-size: "10m", max-file: "3" }
 
   worker:
-    build: .
+    build:
+      context: .
+      args:
+        HIVE_VERSION: "${HIVE_VERSION:-}" # from ./hive
     command: ["worker", "up"]
     restart: unless-stopped
     network_mode: host

@@ -12,10 +12,12 @@ ts() {
   else /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"; fi
 }
 
+. scripts/source_version.sh
+
 compose() {
   local ip
   ip=$(ts ip -4 | head -n1) || die "no Tailscale address: is Tailscale up?"
-  HIVE_BIND="$ip" HIVE_UID="$(id -u)" HIVE_GID="$(id -g)" docker compose "$@"
+  HIVE_VERSION="$(source_version)" HIVE_BIND="$ip" HIVE_UID="$(id -u)" HIVE_GID="$(id -g)" docker compose "$@"
 }
 
 worker_compose() {

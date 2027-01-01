@@ -68,7 +68,7 @@ Everything a page needs, in one call. Poll every 5 seconds.
 
 ```json
 {
-  "version": "1.1.0",
+  "version": "1.3.0",
   "revision": "9f2c1a",
   "differs_from_file": false,
   "routing_damaged": false,
@@ -77,6 +77,7 @@ Everything a page needs, in one call. Poll every 5 seconds.
     "state": "online",
     "last_seen": "2026-12-31T06:11:00Z",
     "address": "100.64.0.2:11500",
+    "version": "1.3.0",
     "ollama_version": "0.40.26",
     "ram_bytes": 51539607552,
     "free_disk_bytes": 135600000000,
@@ -103,6 +104,9 @@ Everything a page needs, in one call. Poll every 5 seconds.
 - Worker `state`: `online`, `draining`, `offline`, `never_seen` (added, never checked in).
   A worker that is `never_seen` has only `name` and `state`. The hub keeps check-ins in memory,
   so after a restart every worker is `never_seen` until it checks in again.
+- `version` is the hub's own at the top, and in a worker that worker's. `1.3.0` is that release;
+  other builds say so, such as `1.3.0-5-gabc1234` or `dev`. It is left out for a worker older
+  than 1.3.0, which doesn't report it.
 - `free_disk_bytes` is the free space on the disk that holds the models, which are not part of
   it. `free_disk_unknown: true` appears when the worker could not read it; the 0 then means nothing.
 - `downloading` is true while the worker downloads a model. The part already fetched is then

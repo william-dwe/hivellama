@@ -1,5 +1,5 @@
 import { Icon } from '../../shared/ui/icons'
-import { Secret } from '../../shared/ui/Secret'
+import { Command } from './Command'
 
 const CLONE = 'git clone https://github.com/william-dwe/hivellama && cd hivellama'
 
@@ -24,8 +24,4 @@ export function StartOnDevice() {
       </ol>
     </section>
   )
-}
-
-function Command({ text, label }: { text: string; label: string }) {
-  return <div className="command" aria-live="polite"><Secret value={text} visible copyLabel={label} /></div>
 }
