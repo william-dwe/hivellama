@@ -33,9 +33,9 @@ The first release with a version tag. It holds everything since the start of the
   approve it in the dashboard.
 - Each device sets its own limits: model size, disk space and requests at once.
 - Downloads show their progress, say when no data arrives, and stop with a clear error.
-- **WAITING FOR PULL REQUEST 16:** A worker checks that a model fits on its disk before and during
-  the download, and keeps 5 GB free. If it doesn't fit, the dashboard says how much space is needed
-  and how much there is.
+- A worker refuses a download that would leave less than 5 GB free on the device, and stops a running
+  one if less than 2.5 GB would stay free. The dashboard shows what the model needs and what there
+  is. The worker tries again when there is enough space.
 
 **Versions**
 
@@ -52,21 +52,33 @@ worker. Keys, models and settings stay. Old and new versions work together in th
 On the hub's machine, in the `hivellama` folder:
 
 ```bash
-git fetch --tags && git checkout v1.3.0 && ./hive hub up
+git pull && ./hive hub up
 ```
 
-On a Mac worker, press Ctrl+C in its terminal first. Then, in the `hivellama` folder:
+On a Mac worker, press Ctrl+C in its terminal first. `./hive` keeps using the worker program it
+already has, so remove that to get the new one from the hub. In the `hivellama` folder:
 
 ```bash
-git fetch --tags && git checkout v1.3.0
+git pull
 rm bin/hive-worker && ./hive worker up
 ```
 
-On a Linux worker, in the `hivellama` folder:
+On a Linux worker, in the `hivellama` folder. Put `HIVE_GPU=1` before `./hive` again if you use it:
 
 ```bash
-git fetch --tags && git checkout v1.3.0 && ./hive worker up
+git pull && ./hive worker up
 ```
+
+If a worker uses your own Ollama (`--ollama`), tell it at each start where that Ollama keeps its
+models. Otherwise it may not be able to check the free space, and a download can fill the disk. For
+Ollama's usual folder:
+
+```bash
+OLLAMA_MODELS=~/.ollama/models ./hive worker up
+```
+
+`git pull` takes the newest code, which may be newer than this release. For exactly this release, use
+`git fetch --tags && git checkout v1.3.0` instead.
 
 Workers from before this release show the version "unknown" until they are updated.
 

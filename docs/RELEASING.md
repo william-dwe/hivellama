@@ -33,8 +33,8 @@ The dashboard shows the version under the name Hivellama, and `hive version` pri
 ## Release
 
 1. In a pull request, finish the version's text in `CHANGELOG.md`: replace "(not released yet)" in its
-   heading with the date, as in `## v1.3.0 - 2027-01-31`. Every entry marked **WAITING FOR** must
-   have its pull request merged and the mark removed, or be removed itself.
+   heading with the date, as in `## v1.3.0 - 2027-01-31`. Every change it
+   names must be on `main`.
 2. Merge it, then check that exact commit:
 
    ```bash

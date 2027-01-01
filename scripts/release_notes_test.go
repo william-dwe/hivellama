@@ -13,7 +13,6 @@ func TestReleaseNotesOnlyWhenFinal(t *testing.T) {
 	for name, c := range map[string]struct{ changelog, want string }{
 		"final":        {"# Changelog\n\n## v1.3.0 - 2027-01-02\n\nNew.\n\n- One\n" + older, "New.\n\n- One\n"},
 		"not released": {"## v1.3.0 (not released yet)\n\nNew.\n" + older, ""},
-		"waiting":      {"## v1.3.0 - 2027-01-02\n\n- **WAITING FOR PULL REQUEST 16:** One\n" + older, ""},
 		"missing":      {"## v1.30.0 - 2027-01-02\n\nNew.\n" + older, ""},
 	} {
 		file := filepath.Join(t.TempDir(), "CHANGELOG.md")

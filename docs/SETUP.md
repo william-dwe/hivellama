@@ -65,8 +65,9 @@ changes stay, restarts and rebuilds included, until the models in `hive.yaml` ch
 replaces the whole list, and the old one is kept as `models.yaml.bak`.
 [ADMIN.md](ADMIN.md#where-model-assignments-live) has the full rules.
 
-Fill in a model's size (`size_gb`) if you can. Without it the hub can't check memory and free disk
-space before the download starts, and the download [can fill the disk](#sharing-limits).
+Fill in a model's size (`size_gb`) if you can. Then the hub skips a worker whose memory or
+`--max-disk` is too small before the download starts. Without it, the worker finds out once Ollama
+reports the size. The worker checks the [free disk space](#sharing-limits) itself.
 
 ## Giving a worker its key
 
@@ -85,8 +86,10 @@ Without `--hub` and `--name`, `./hive worker up` asks for them once. The answers
 - The worker downloads a pinned version of Ollama into `~/.hivellama`, checks its checksum, and runs
   it on `127.0.0.1:11501`. Ollama's log is `~/.hivellama/ollama.log`.
 - It doesn't touch an Ollama you installed yourself, but that one still uses memory while it runs.
-- To use your own Ollama instead, add `--ollama http://127.0.0.1:11434`. Hivellama then never deletes
-  models from it.
+- To use your own Ollama instead, add `--ollama http://127.0.0.1:11434`. Hivellama then never
+  deletes models from it. Tell the worker where that Ollama keeps its models, so that it can check
+  the [free disk space](#sharing-limits): `OLLAMA_MODELS=<folder> ./hive worker up --ollama ...`.
+  Ollama's usual folder is `~/.ollama/models`. This is not remembered, so give it each time.
 - Ctrl+C stops the worker and the Ollama it runs.
 
 **Update** it after the hub was updated: stop it, then run
@@ -123,9 +126,14 @@ hub only plans around them.
 
 - A model larger than the memory limit is refused. The size counted is its file size plus a fifth.
 - The limit is for each model, not for all together. On Linux, `HIVE_OLLAMA_MEM` caps the total.
-- Without a size filled in, the worker stops a download only when Ollama reports a size over these
-  limits. Nothing compares it with the space really free, so it can fill the disk. Fill in the size,
-  or keep `--max-disk` below the free space.
+- A download that goes over `--max-disk`, or would leave less than 5 GB free on the device, is
+  refused as soon as Ollama reports the size. Once it runs, it stops if less than 2.5 GB would stay
+  free. The dashboard shows what it needs and what there is. The worker tries again when there is
+  enough space.
+- With your own Ollama, the worker checks the free space only when it knows the models folder: from
+  `OLLAMA_MODELS`, or once it has seen where that Ollama keeps a model. Until then the hub compares
+  the size you filled in with the free space on the disk of `~/.ollama`, without keeping 5 GB free.
+  With no size filled in, nothing checks it, and the download can fill the disk.
 - A worker at its request limit answers 429, and the hub tries the next worker.
 
 ## Updating the hub

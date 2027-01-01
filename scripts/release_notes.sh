@@ -12,8 +12,4 @@ if [[ ! $heading =~ ^"## $1 - "[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
   echo "not final: the heading must be \"## $1 - <year-month-day>\", and is \"$heading\"" >&2
   exit 1
 fi
-if grep -n 'WAITING FOR' <<<"$notes" >&2; then
-  echo "not final: finish or remove the entries above" >&2
-  exit 1
-fi
 printf '%s\n' "${notes#*$'\n\n'}"
