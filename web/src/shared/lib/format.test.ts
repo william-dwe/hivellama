@@ -17,11 +17,13 @@ test('a last_seen slightly in the future (clock ahead) reads just now', () => {
   assert.equal(ago(new Date(now + 5 * MIN).toISOString(), now), 'just now')
 })
 
-test('minutes round to the nearest minute', () => {
+test('minutes count only whole minutes: 45 seconds is still just now', () => {
   const now = Date.parse('2027-01-02T09:00:00Z')
-  assert.equal(ago(new Date(now - 20_000).toISOString(), now), 'just now')
-  assert.equal(ago(new Date(now - 45_000).toISOString(), now), '1 min ago')
-  assert.equal(ago(new Date(now - 59 * MIN - 20_000).toISOString(), now), '59 min ago')
+  assert.equal(ago(new Date(now - 45_000).toISOString(), now), 'just now')
+  assert.equal(ago(new Date(now - 59_999).toISOString(), now), 'just now')
+  assert.equal(ago(new Date(now - MIN).toISOString(), now), '1 min ago')
+  assert.equal(ago(new Date(now - 5 * MIN - 59_000).toISOString(), now), '5 min ago')
+  assert.equal(ago(new Date(now - 59 * MIN - 59_000).toISOString(), now), '59 min ago')
 })
 
 test('hours take over from minutes and run up to 47', () => {
@@ -37,6 +39,7 @@ test('days take over after 47 hours (a whole day stays in hours)', () => {
   const now = Date.parse('2027-01-02T09:00:00Z')
   assert.equal(ago(new Date(now - 48 * HOUR).toISOString(), now), '2 days ago')
   assert.equal(ago(new Date(now - 72 * HOUR).toISOString(), now), '3 days ago')
+  assert.equal(ago(new Date(now - 72 * HOUR + MIN).toISOString(), now), '2 days ago')
   assert.equal(ago(new Date(now - 7 * DAY).toISOString(), now), '7 days ago')
 })
 
