@@ -58,28 +58,44 @@ save_worker() { printf 'HIVE_HUB=%q\nHIVE_NAME=%q\n' "$HIVE_HUB" "$HIVE_NAME" > 
 # check_hub [<worker program>...]: a request without any secret. If a hub answers
 # at a Tailscale address, with a valid certificate for https, later requests go to
 # that same address, whatever its name says by then. The worker program, if given,
-# must be able to use the hub too. Returns 2 if that program is too old.
+# must be able to use the hub too. Returns 2 if that program is too old, 3 if the hub
+# is certainly outside the tailnet, and 1 for anything that may be different later.
 check_hub() {
-  local out code ip
+  local out reply code ip host status=0 used=0
   HUB_IP='' HUB_CURL=(--hub-not-checked)
-  out=$(curl "${CURL_BASE[@]}" -sS -m 5 -D - -o /dev/null -w '\n%{http_code} %{remote_ip}' \
-    "$HIVE_HUB/hive/download/darwin-arm64" 2>&1) || {
+  out=$(curl "${CURL_BASE[@]}" -sS -m 5 -D - -o /dev/null -w '\nhive-reply %{http_code} %{remote_ip}\n' \
+    "$HIVE_HUB/hive/download/darwin-arm64" 2>&1) || status=$?
+  reply=$(printf '%s\n' "$out" | sed -n 's/^hive-reply //p' | tail -n 1)
+  code=${reply%% *} ip=${reply#* }
+  host=${HIVE_HUB#*://} host=${host%%:*}
+  # Without a connection curl names no address, but the URL may.
+  if [ -z "$ip" ] && [[ $host =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then ip=$host; fi
+  if [ -n "$ip" ] && ! [[ $ip =~ $TAILNET_RE ]]; then
+    say "The hub must have a Tailscale address, and $HIVE_HUB is at $ip."
+    return 3
+  fi
+  if [ "$status" != 0 ]; then
     say "Cannot reach the hub at $HIVE_HUB: $(printf '%s\n' "$out" | sed -n 's/^curl: //p')"
-    return 1
-  }
-  code=${out##*$'\n'}
-  ip=${code#* } code=${code%% *}
-  [[ $ip =~ $TAILNET_RE ]] || { say "The hub must have a Tailscale address, and $HIVE_HUB is at $ip."; return 1; }
-  [ "$code" = 401 ] || { say "No hub answers at $HIVE_HUB (HTTP $code)."; return 1; }
+    status=1
+  # Every hub names itself like this. Another server, such as a proxy with a login of
+  # its own, must not be sent a key, nor be believed when it refuses one.
+  elif [ "$code" != 401 ] || ! printf '%s\n' "$out" | grep -qi '^www-authenticate:.*realm="hivellama"'; then
+    say "No hub answers at $HIVE_HUB (HTTP $code)."
+    status=1
+  fi
   HUB_HEAD=$out
   if [ $# -gt 0 ]; then
-    out=$("$@" worker check --hub "$HIVE_HUB" 2>&1 </dev/null) || {
-      case $out in *usage:*) say "$1 is too old for the hub URL $HIVE_HUB."; return 2 ;; esac
-      say "The worker program cannot use the hub at $HIVE_HUB:"
-      say "$out"
-      return 1
-    }
+    out=$("$@" worker check --hub "$HIVE_HUB" 2>&1 </dev/null) || used=$?
+    case $used:$out in
+      0:*) ;;
+      *usage:*) say "$1 is too old for the hub URL $HIVE_HUB."; return 2 ;;
+      *"hive: hub "*" is not a Tailscale address"*) say "$out"; return 3 ;;
+      *)
+        [ "$status" != 0 ] || say "The worker program cannot use the hub at $HIVE_HUB:"$'\n'"$out"
+        status=1 ;;
+    esac
   fi
+  [ "$status" = 0 ] && [ -n "$ip" ] || return 1
   HUB_IP=$ip HUB_CURL=("${CURL_BASE[@]}" --connect-to "::$ip:")
 }
 
@@ -170,13 +186,13 @@ join_hub() {
 
 # ensure_key <file>: leaves in the file a key the hub accepts for HIVE_NAME. A hub
 # that did not pass check_hub is never asked for a key, as that replaces the one in
-# use: then a saved key stays as it is, and the worker itself keeps trying.
+# use: then a saved key stays as it is, and the worker itself keeps trying. The file
+# changes only once there is a new key. HIVE_NEW_KEY=1 asks for one in any case.
 ensure_key() {
   local file=$1 key
-  if [ -s "$file" ]; then
+  if [ -s "$file" ] && [ "${HIVE_NEW_KEY:-}" != 1 ]; then
     [ -n "$HUB_IP" ] && [ "$(key_status "$(cat "$file")")" = 401 ] || return 0
     say "The saved key is not accepted for $HIVE_NAME."
-    rm -f "$file"
   fi
   [ -n "$HUB_IP" ] || die "no key, and the hub cannot be asked for one"
   while :; do
@@ -191,5 +207,6 @@ ensure_key() {
     say "The hub does not accept that key for $HIVE_NAME."
     [ -t 0 ] || die "no key"
   done
-  (umask 077; mkdir -p "$(dirname "$file")" && printf '%s\n' "$key" > "$file")
+  (umask 077; mkdir -p "$(dirname "$file")" && printf '%s\n' "$key" > "$file.new" && mv -f "$file.new" "$file") ||
+    die "cannot save the key in $file"
 }

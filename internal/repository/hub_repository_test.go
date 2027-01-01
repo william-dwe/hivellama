@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/binary"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,53 +13,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/william-dwe/hivellama/internal/dnstest"
 	"github.com/william-dwe/hivellama/internal/entity"
 )
-
-// names makes every name resolve to what answer returns, through a small DNS
-// server. Names end in a dot, so that no search domain is added.
-func names(t *testing.T, answer func() []string) {
-	t.Helper()
-	c, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() {
-		b := make([]byte, 1500)
-		for {
-			n, from, err := c.ReadFrom(b)
-			if err != nil {
-				return
-			}
-			end := 12
-			for end < n && b[end] != 0 {
-				end += int(b[end]) + 1
-			}
-			end += 5 // the last zero, the type and the class
-			if end > n {
-				continue
-			}
-			kind := binary.BigEndian.Uint16(b[end-4:])
-			reply := append([]byte{b[0], b[1], 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0}, b[12:end]...)
-			for _, a := range answer() {
-				ip := netip.MustParseAddr(a)
-				if ip.Is4() != (kind == 1) || kind != 1 && kind != 28 {
-					continue
-				}
-				reply[7]++
-				raw := ip.AsSlice()
-				reply = append(reply, 0xc0, 12, 0, byte(kind), 0, 1, 0, 0, 0, 0, 0, byte(len(raw)))
-				reply = append(reply, raw...)
-			}
-			c.WriteTo(reply, from)
-		}
-	}()
-	old := net.DefaultResolver
-	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
-		return net.Dial("udp4", c.LocalAddr().String())
-	}}
-	t.Cleanup(func() { net.DefaultResolver = old; c.Close() })
-}
 
 func port(t *testing.T, raw string) string {
 	t.Helper()
@@ -120,7 +75,7 @@ func TestHubAddressIsCheckedOnEveryConnection(t *testing.T) {
 	defer other.Close()
 	var now atomic.Value
 	now.Store([]string{"127.0.0.1"})
-	names(t, func() []string { return now.Load().([]string) })
+	dnstest.Answer(t, func() []string { return now.Load().([]string) })
 	r := hubOn("http://hub.test.:"+port(t, plain.URL), nil)
 	if err := checkin(r); err != nil || hits.Load() != 1 {
 		t.Fatalf("%v, %d requests", err, hits.Load())
@@ -144,10 +99,14 @@ func TestHubAddressIsCheckedOnEveryConnection(t *testing.T) {
 }
 
 func TestHubCertificateIsAlwaysChecked(t *testing.T) {
+	var login atomic.Bool // the 401 of something else
 	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/hive/checkin" {
 			w.Write([]byte("{}"))
 			return
+		}
+		if !login.Load() {
+			w.Header().Set("WWW-Authenticate", `Basic realm="hivellama"`)
 		}
 		w.WriteHeader(401)
 	}))
@@ -159,11 +118,15 @@ func TestHubCertificateIsAlwaysChecked(t *testing.T) {
 	if err := good.Reach(t.Context()); err != nil {
 		t.Error("reach:", err)
 	}
+	login.Store(true)
+	if err := good.Reach(t.Context()); err == nil {
+		t.Error("any 401 passes for a hub")
+	}
 	if err := checkin(hubOn(s.URL, nil)); err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Errorf("unknown authority: %v", err)
 	}
 	// The test certificate is for example.com and 127.0.0.1, not for this name.
-	names(t, func() []string { return []string{"127.0.0.1"} })
+	dnstest.Answer(t, func() []string { return []string{"127.0.0.1"} })
 	if err := checkin(hubOn("https://hub.test.:"+port(t, s.URL), s.Certificate())); err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Errorf("certificate of another name: %v", err)
 	}
@@ -181,7 +144,7 @@ func TestHubKeyGoesNowhereElse(t *testing.T) {
 	}
 	t.Setenv("NO_PROXY", "")
 	t.Setenv("no_proxy", "")
-	names(t, func() []string { return []string{"127.0.0.1"} }) // Go never uses a proxy for an IP of this machine
+	dnstest.Answer(t, func() []string { return []string{"127.0.0.1"} }) // Go never uses a proxy for an IP of this machine
 	hub := httptest.NewTLSServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
 	defer hub.Close()
 	r := hubOn("https://example.com.:"+port(t, hub.URL), hub.Certificate())

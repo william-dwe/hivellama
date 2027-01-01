@@ -27,6 +27,7 @@ The Docker image contains `/etc/ssl/certs/ca-certificates.crt`, unchanged from A
 [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). Its source is available at no charge:
 [certdata.txt](https://hg.mozilla.org/projects/nss/file/tip/lib/ckfw/builtins/certdata.txt) from Mozilla,
 and [the package's source](https://gitlab.alpinelinux.org/alpine/ca-certificates) from Alpine Linux.
+The package's scripts, which have licenses of their own, are not in the image.
 
 ## MIT
 

@@ -65,7 +65,7 @@ linux_worker_config() {
   # Not from stdin, which may hold the key.
   worker_compose build worker </dev/null || die "the worker was not built"
   # The container has its own list of certificate authorities, so it checks the hub too.
-  check_hub worker_compose run --rm --no-deps -T worker || [ -s data/worker/worker.key ] || die "the worker was not started"
+  check_hub worker_compose run --rm --no-deps -T worker || { [ $? = 1 ] && [ -s data/worker/worker.key ]; } || die "the worker was not started"
   save_worker
   ensure_key data/worker/worker.key
 }

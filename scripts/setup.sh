@@ -253,12 +253,12 @@ worker_setup() {
   ask "Worker name (lowercase letters, digits, dashes)" "$NAME_RE" "${HIVE_NAME:-$(default_name)}"
   HIVE_NAME=$ANSWER
 
-  local keyfile flags=()
+  local keyfile flags=() HIVE_NEW_KEY=0
   if [ "$os" = Darwin ]; then keyfile="${HIVE_HOME:-$HOME/.config/hivellama}/worker.key"
   else keyfile=data/worker/worker.key; fi
   if [ -s "$keyfile" ]; then
     [ -n "$saved" ] && [ "$saved" != "$HIVE_NAME" ] && note "The saved key was for $saved."
-    yes_no "Use the key already saved on this device?" || rm -f "$keyfile"
+    yes_no "Use the key already saved on this device?" || HIVE_NEW_KEY=1
   fi
 
   title "How much to share"
@@ -282,7 +282,7 @@ worker_setup() {
     # The "+" form keeps bash 3.2 from failing on an empty list.
     mac_worker_up ${flags[@]+"${flags[@]}"}
   else
-    HIVE_GPU=$gpu ./hive worker up --hub "$HIVE_HUB" --name "$HIVE_NAME" ${flags[@]+"${flags[@]}"} ||
+    HIVE_NEW_KEY=$HIVE_NEW_KEY HIVE_GPU=$gpu ./hive worker up --hub "$HIVE_HUB" --name "$HIVE_NAME" ${flags[@]+"${flags[@]}"} ||
       { bad "the worker did not start"; pause; return; }
     ok "started. Logs: ./hive worker logs   Stop: ./hive worker down"
     pause

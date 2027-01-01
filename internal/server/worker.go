@@ -29,6 +29,8 @@ type WorkerOptions struct {
 	// DedicatedOllama says that OllamaURL serves Hivellama only.
 	DedicatedOllama bool
 	KeepUnused      time.Duration // negative: never delete models
+
+	listen func(network, address string) (net.Listener, error) // for tests; nil: net.Listen
 }
 
 // CheckOllamaURL accepts only a loopback Ollama and returns its port.
@@ -135,7 +137,10 @@ func RunWorker(ctx context.Context, o WorkerOptions) error {
 		Upstream: repository.NewUpstreamRepository(),
 		Console:  console,
 	})
-	l, err := net.Listen("tcp", addr)
+	if o.listen == nil {
+		o.listen = net.Listen
+	}
+	l, err := o.listen("tcp", addr)
 	if err != nil {
 		return err
 	}

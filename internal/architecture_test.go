@@ -35,6 +35,9 @@ func TestLayersImportOnlyWhatTheyMay(t *testing.T) {
 			}
 			for _, imp := range f.Imports {
 				_, dep, ok := strings.Cut(strings.Trim(imp.Path.Value, `"`), "hivellama/internal/")
+				if dep == "dnstest" && strings.HasSuffix(file, "_test.go") {
+					continue // a helper for tests only
+				}
 				if ok && !slices.Contains(may, dep) {
 					t.Errorf("%s must not import %s", file, dep)
 				}

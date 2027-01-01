@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"syscall"
 	"time"
 
@@ -42,9 +43,10 @@ func NewHubRepository(base, key string, allowed func(netip.Addr) bool) *HubRepos
 	return &HubRepositoryImpl{base: base, key: key, client: client}
 }
 
-// Reach connects without the key and reports whether a hub answers.
+// Reach connects without the key and reports whether a hub answers. Every hub names
+// itself when it asks for a worker key; the 401 of another server doesn't count.
 func (r *HubRepositoryImpl) Reach(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.base+"/v1/models", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.base+"/hive/download/darwin-arm64", nil)
 	if err != nil {
 		return err
 	}
@@ -53,7 +55,7 @@ func (r *HubRepositoryImpl) Reach(ctx context.Context) error {
 		return err
 	}
 	res.Body.Close()
-	if res.StatusCode != http.StatusUnauthorized {
+	if res.StatusCode != http.StatusUnauthorized || !strings.Contains(res.Header.Get("WWW-Authenticate"), `realm="hivellama"`) {
 		return fmt.Errorf("no hub answers at %s: %s", r.base, res.Status)
 	}
 	return nil

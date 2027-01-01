@@ -215,6 +215,11 @@ func TestEveryEndpointNeedsAKey(t *testing.T) {
 			}
 		}
 	}
+	// ./hive tells a hub, and one whose worker program takes an https URL, by these.
+	_, _, h := do(t, "GET", r.hub.URL+"/hive/download/darwin-arm64", "", "")
+	if h.Get("WWW-Authenticate") != `Basic realm="hivellama"` || h.Get("X-Hive-Worker-Https") != "1" {
+		t.Errorf("headers of the download without a key: %v", h)
+	}
 	// The client key opens neither the admin API nor a worker.
 	if code, _, _ := do(t, "GET", r.hub.URL+"/hive/api/v1/overview", r.client, ""); code != 401 {
 		t.Errorf("overview with client key: %d", code)

@@ -19,6 +19,9 @@ type joinHub struct {
 	mu    sync.Mutex
 	old   bool // from before https hub URLs
 	moved bool // redirects everything
+	login bool // is not a hub: answers 401 to everything
+	deny  bool // the admin rejects every request
+	keys  int  // requests with a key
 	seen  []string
 }
 
@@ -30,17 +33,30 @@ func (h *joinHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "http://127.0.0.1:1/", http.StatusFound)
 		return
 	}
+	if r.Header.Get("Authorization") != "" {
+		h.keys++
+	}
+	if h.login {
+		w.Header().Set("WWW-Authenticate", `Basic realm="proxy"`)
+		w.WriteHeader(401)
+		return
+	}
 	switch r.URL.Path {
 	case "/hive/join":
 		w.WriteHeader(201)
 		fmt.Fprint(w, `{"code":"AAAA-BBBB","token":"tok"}`)
 	case "/hive/join/poll":
+		if h.deny {
+			w.WriteHeader(404)
+			return
+		}
 		fmt.Fprint(w, `{"key":"new-key"}`)
 	case "/hive/download/darwin-arm64":
 		if !h.old {
 			w.Header().Set("X-Hive-Worker-Https", "1")
 		}
 		if _, pass, _ := r.BasicAuth(); pass != "new-key" && pass != "good-key" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="hivellama"`)
 			w.WriteHeader(401)
 			return
 		}
@@ -60,6 +76,16 @@ const (
 	oldProgram = "#!/bin/sh\n[ \"$2\" = check ] && { echo 'hive: usage:' >&2; exit 1; }\necho \"started $*\"\n"
 	badProgram = "#!/bin/sh\n[ \"$2\" = check ] && { echo 'hive: x509: unknown authority' >&2; exit 1; }\necho \"started $*\"\n"
 )
+
+const outsideProgram = "#!/bin/sh\necho 'hive: hub hub.test is not a Tailscale address' >&2; exit 1\n"
+
+// useProxies sets every way to send curl through a proxy that does not exist.
+func useProxies(d *device, _ *joinHub) {
+	d.write(".curlrc", "proxy = http://127.0.0.1:1\n", 0o600)
+	for _, name := range []string{"http_proxy", "https_proxy", "HTTPS_PROXY", "ALL_PROXY"} {
+		d.env = append(d.env, name+"=http://127.0.0.1:1")
+	}
+}
 
 // device is a copy of ./hive with stand-ins for the system's programs.
 type device struct {
@@ -169,11 +195,15 @@ func TestJoinOnAMac(t *testing.T) {
 		"https, redirect":                    {want: "HTTP 302", fails: true, change: func(d *device, h *joinHub) { h.moved = true; d.write(".curlrc", "location\n", 0o600) }},
 		"hub down":                           {want: "Cannot reach", fails: true, change: func(_ *device, h *joinHub) { h.Close() }},
 		"hub down, saved key":                {program: newProgram, saved: "good-key", want: "started worker up", change: func(_ *device, h *joinHub) { h.Close() }},
-		"proxies are not used": {joins: 1, want: "started worker up", change: func(d *device, _ *joinHub) {
-			d.write(".curlrc", "proxy = http://127.0.0.1:1\n", 0o600)
-			for _, name := range []string{"http_proxy", "https_proxy", "HTTPS_PROXY", "ALL_PROXY"} {
-				d.env = append(d.env, name+"=http://127.0.0.1:1")
-			}
+		"proxies are not used":               {joins: 1, want: "started worker up", change: useProxies},
+		"proxies are not used, refused key":  {program: newProgram, saved: "bad-key", joins: 1, want: "started worker up", change: useProxies},
+		"not a hub":                          {want: "No hub answers", fails: true, change: func(_ *device, h *joinHub) { h.login = true }},
+		"not a hub, saved key":               {program: newProgram, saved: "good-key", want: "started worker up", change: func(_ *device, h *joinHub) { h.login = true }},
+		"refused key, request rejected":      {program: newProgram, saved: "bad-key", joins: 1, want: "rejected", fails: true, change: func(_ *device, h *joinHub) { h.deny = true }},
+		"outside the tailnet, saved key":     {program: newProgram, saved: "good-key", want: "must have a Tailscale address", fails: true, change: func(d *device, _ *joinHub) { d.real = true }},
+		"asked for a new key":                {program: newProgram, saved: "good-key", joins: 1, want: "started worker up", change: func(d *device, _ *joinHub) { d.env = append(d.env, "HIVE_NEW_KEY=1") }},
+		"asked for a new key, rejected": {program: newProgram, saved: "good-key", joins: 1, want: "rejected", fails: true, change: func(d *device, h *joinHub) {
+			h.deny, d.env = true, append(d.env, "HIVE_NEW_KEY=1")
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -196,13 +226,16 @@ func TestJoinOnAMac(t *testing.T) {
 				t.Errorf("asked for a key %d times, not %d: %s", n, c.joins, out)
 			}
 			key := c.saved
-			if c.joins > 0 {
+			if c.joins > 0 && !c.fails {
 				key = "new-key"
 			}
 			if got := d.read("home/worker.key"); got != key {
 				t.Errorf("key %q, not %q", got, key)
 			}
-			if d.read("worker.env") != "" && c.fails {
+			if h.login && h.keys > 0 {
+				t.Error("sent a key to something that is not a hub")
+			}
+			if d.read("worker.env") != "" && c.fails && c.joins == 0 {
 				t.Error("saved a hub that cannot be used")
 			}
 		})
@@ -215,11 +248,18 @@ func TestJoinOnLinux(t *testing.T) {
 		program, saved, typed string
 		joins                 int
 		fails                 bool
+		change                func(*device, *joinHub)
 	}{
-		"joins":                    {newProgram, "", "", 1, false},
-		"given a key":              {newProgram, "", "good-key", 0, false},
-		"program refuses":          {badProgram, "", "", 0, true},
-		"program refuses, old key": {badProgram, "bad-key", "", 0, false},
+		"joins":                           {newProgram, "", "", 1, false, nil},
+		"given a key":                     {newProgram, "", "good-key", 0, false, nil},
+		"program refuses":                 {badProgram, "", "", 0, true, nil},
+		"program refuses, old key":        {badProgram, "bad-key", "", 0, false, nil},
+		"hub down, old key":               {newProgram, "good-key", "", 0, false, func(_ *device, h *joinHub) { h.Close() }},
+		"not a hub, old key":              {newProgram, "good-key", "", 0, false, func(_ *device, h *joinHub) { h.login = true }},
+		"outside, old key":                {newProgram, "good-key", "", 0, true, func(d *device, _ *joinHub) { d.real = true }},
+		"outside and down, old key":       {newProgram, "good-key", "", 0, true, func(d *device, h *joinHub) { d.real = true; h.Close() }},
+		"outside for the container":       {outsideProgram, "good-key", "", 0, true, nil},
+		"down, outside for the container": {outsideProgram, "good-key", "", 0, true, func(_ *device, h *joinHub) { h.Close() }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -229,12 +269,21 @@ func TestJoinOnLinux(t *testing.T) {
 			if c.saved != "" {
 				d.write("data/worker/worker.key", c.saved, 0o600)
 			}
+			if c.change != nil {
+				c.change(d, h)
+			}
 			out, err := d.up(h.URL)
 			log := d.read("docker.log")
+			if c.fails && (d.read("worker.env") != "" || strings.Contains(log, " worker config ")) {
+				t.Errorf("saved a hub that cannot be used:\n%s", log)
+			}
+			if key := d.read("data/worker/worker.key"); c.saved != "" && key != c.saved {
+				t.Errorf("the saved key became %q", key)
+			}
 			if (err != nil) != c.fails || strings.HasSuffix(log, " up -d") == c.fails || h.joins() != c.joins {
 				t.Errorf("%v, %d joins: %s\n%s", err, h.joins(), out, log)
 			}
-			if build, check := strings.Index(log, " build worker"), strings.Index(log, " worker check --hub https://"); build < 0 || check < build {
+			if build, check := strings.Index(log, " build worker"), strings.Index(log, " worker check --hub https://"); build < 0 || check < build && !d.real && !h.login {
 				t.Errorf("not built and checked first:\n%s", log)
 			}
 		})
@@ -251,13 +300,14 @@ TAILNET_RE='^127[.]0[.]0[.]1$' HIVE_NAME=demo HIVE_HUB=$1
 if post /hive/join '{}' 2>/dev/null; then echo "sent before the check"; fi
 check_hub
 HIVE_HUB=http://name.invalid:${1##*:}
+[ "$(key_status bad-key)" = 401 ] || echo "the key went elsewhere"
 post /hive/join '{}'`
 	bash := os.Getenv("HIVE_TEST_BASH")
 	if bash == "" {
 		bash = "bash"
 	}
 	out, err := exec.Command(bash, "-c", script, "hive", h.URL).CombinedOutput()
-	if err != nil || !strings.HasSuffix(string(out), "\n201") || strings.Contains(string(out), "before") || h.joins() != 1 {
+	if err != nil || !strings.HasSuffix(string(out), "\n201") || strings.Contains(string(out), "before") || strings.Contains(string(out), "elsewhere") || h.joins() != 1 {
 		t.Errorf("%v: %s", err, out)
 	}
 }
@@ -268,5 +318,35 @@ func TestTailnetAddresses(t *testing.T) {
 		if err := exec.Command("bash", "-c", `. ./join_hive.sh; [[ $1 =~ $TAILNET_RE ]]`, "hive", ip).Run(); (err == nil) != want {
 			t.Errorf("%q: %v", ip, err)
 		}
+	}
+}
+
+// Choosing another key in the guided setup must not cost the one in use: that goes
+// only once ./hive has the new one.
+func TestSetupKeepsTheKeyUntilThereIsANewOne(t *testing.T) {
+	t.Parallel()
+	d := &device{t: t, dir: t.TempDir()}
+	d.write("hive", "#!/bin/sh\necho \"new key: ${HIVE_NEW_KEY:-no}\"\n", 0o700)
+	d.write("data/worker/worker.key", "good-key", 0o600)
+	scripts, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `. "$1/join_hive.sh"; . "$1/setup.sh"
+uname() { echo Linux; }
+check_tailscale() { TSIP=100.64.0.9; }
+check_docker() { :; }
+check_hub() { HUB_IP=100.64.0.1; }
+yes_no() { case $1 in Start*) ;; *) return 1 ;; esac; }
+worker_setup`
+	bash := os.Getenv("HIVE_TEST_BASH")
+	if bash == "" {
+		bash = "bash"
+	}
+	cmd := exec.Command(bash, "-c", script, "hive", scripts)
+	cmd.Dir, cmd.Stdin = d.dir, strings.NewReader("http://hub.test:11600\ndemo\n\n\n\n\n")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "new key: 1") || d.read("data/worker/worker.key") != "good-key" {
+		t.Errorf("%v, key %q: %s", err, d.read("data/worker/worker.key"), out)
 	}
 }
