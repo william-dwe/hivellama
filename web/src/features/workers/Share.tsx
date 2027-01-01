@@ -77,8 +77,9 @@ export function Memory({ w }: { w: Worker }) {
       }
       bar={total ? (
         <>
-          <div className="sbar">
-            <Part kind="models" of={models ?? used} />
+          {/* Not split, it is neither of the legend's colours; not reported, it must not read as free. */}
+          <div className={use ? 'sbar' : 'sbar unknown'}>
+            <Part kind={models === undefined ? 'unsplit' : 'models'} of={models ?? used} />
             {models !== undefined && <Part kind="other" of={used - models} />}
           </div>
           {!!limit && <i className="mark" style={{ left: percent((limit / total) * 100) }} />}

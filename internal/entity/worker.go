@@ -13,11 +13,12 @@ type InstalledModel struct {
 }
 
 // LoadedModel is one entry of Ollama's /api/ps. Size is all the memory the
-// loaded model takes, SizeVRAM the part of it that is in the GPU's.
+// loaded model takes, SizeVRAM the part of it that is in the GPU's. They are
+// signed as in Ollama's API: a negative one must not fail the decoding.
 type LoadedModel struct {
 	Name     string `json:"name"`
-	Size     uint64 `json:"size"`
-	SizeVRAM uint64 `json:"size_vram"`
+	Size     int64  `json:"size"`
+	SizeVRAM int64  `json:"size_vram"`
 }
 
 // Report is what a worker sends at each check-in.
@@ -67,12 +68,16 @@ type MemoryUse struct {
 }
 
 // InRAM is how much of the device's memory the loaded model takes. A graphics
-// card's memory is not part of it, unless the memory is unified.
-func (m LoadedModel) InRAM(unified bool) uint64 {
-	if unified {
-		return m.Size
+// card's memory is not part of it, unless the memory is unified. known is false
+// without a size, or with one that cannot be true.
+func (m LoadedModel) InRAM(unified bool) (n uint64, known bool) {
+	if m.Size <= 0 || m.SizeVRAM < 0 {
+		return 0, false
 	}
-	return m.Size - min(m.Size, m.SizeVRAM)
+	if unified {
+		return uint64(m.Size), true
+	}
+	return uint64(m.Size - min(m.Size, m.SizeVRAM)), true
 }
 
 // Checked is m without anything that cannot be true, or nil. The models are

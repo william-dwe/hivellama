@@ -30,6 +30,7 @@ const config = `models:
 
 type fakeOllama struct {
 	ps        string // the entries of /api/ps
+	psFails   bool   // /api/ps does not answer
 	mu        sync.Mutex
 	name      string
 	installed []string
@@ -62,6 +63,10 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"models": m})
 	case "/api/ps":
+		if f.psFails {
+			http.Error(w, "busy", http.StatusInternalServerError)
+			return
+		}
 		io.WriteString(w, `{"models":[`+f.ps+`]}`)
 	case "/api/pull":
 		f.installed, f.pulled = append(f.installed, in.Model), append(f.pulled, in.Model)

@@ -123,7 +123,8 @@ Everything a page needs, in one call. Poll every 5 seconds.
   file-backed pages, which a loaded model may partly be made of; what is left for other apps is
   then less than they really take. On Linux with an integrated GPU, whose memory is the
   device's too, the part in the GPU is not counted, so it shows up with the other apps. It is left
-  out by an older worker, and when Ollama does not give the sizes.
+  out by an older worker, and unless every reading in the window has the sizes: so also for up to
+  5 minutes after Ollama did not answer or gave none.
 - `in_flight` is how many requests this hub has with the worker at the moment of the call: from
   when one is sent until its reply has ended. A request that starts and ends between two polls
   is never seen here; `GET /usage` has it afterwards.

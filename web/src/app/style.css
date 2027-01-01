@@ -306,6 +306,8 @@ select:disabled { opacity: .55; }
 /* The parts of a bar, and their keys in the legend. */
 .models-part { background: var(--brand); }
 .other-part { background: var(--muted); }
+.unsplit-part { background: var(--blue); }
+.sbar.unknown { background: none; border: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent); }
 /* In a bar the track behind it already shows free space: a second layer would darken it. */
 .legend .free-part { background: var(--surface-2); }
 .full-part { background: var(--red); }

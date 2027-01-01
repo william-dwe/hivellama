@@ -166,16 +166,18 @@ func (u *WorkerUsecaseImpl) modelsMemory(ctx context.Context, used uint64) *uint
 	}
 	unified, n := u.Host.UnifiedMemory(), uint64(0)
 	for _, m := range loaded {
-		if m.Size == 0 {
+		size, known := m.InRAM(unified)
+		if !known {
 			return nil
 		}
-		n += m.InRAM(unified)
+		n += size
 	}
 	n = min(n, used)
 	return &n
 }
 
-// memoryUse averages the readings, or returns nil without any.
+// memoryUse averages the readings, or returns nil without any. The models' part
+// is left out unless every reading has it, so that both cover the same ones.
 func (u *WorkerUsecaseImpl) memoryUse(total uint64) *entity.MemoryUse {
 	if len(u.memory) == 0 || total == 0 {
 		return nil
@@ -192,7 +194,7 @@ func (u *WorkerUsecaseImpl) memoryUse(total uint64) *entity.MemoryUse {
 	}
 	covered := min(u.Now().Round(0).Sub(u.memory[0].at), entity.MemoryWindow)
 	use := &entity.MemoryUse{AveragePercent: percent(sum, len(u.memory)), Seconds: int(covered.Seconds())}
-	if split > 0 {
+	if split == len(u.memory) {
 		p := percent(models, split)
 		use.ModelsPercent = &p
 	}

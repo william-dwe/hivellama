@@ -244,6 +244,43 @@ func TestMemoryOfModelsIsLeftOutWhenOllamaGivesNoSize(t *testing.T) {
 	}
 }
 
+// The models' part and the total are of the same readings, or it is left out: a
+// reading without it would shift one average and not the other.
+func TestMemoryOfModelsCoversTheSameReadingsAsMemoryUse(t *testing.T) {
+	m := newMemoryRig(t)
+	m.ollama.ps = loaded(5, 0)
+	m.wantModels(m.after(0, 10), 5)
+	m.ollama.psFails = true
+	m.clock, m.host.memoryUsed = m.clock.Add(10*time.Second), 48e9/100*90
+	if err := m.w.Sync(context.Background()); err == nil {
+		t.Fatal("a check-in without /api/ps succeeded")
+	}
+	m.ollama.psFails, m.ollama.ps = false, loaded(90, 0)
+	got := m.after(10*time.Second, 90)
+	m.want(got, 63.3, 20)
+	if got.ModelsPercent != nil {
+		t.Fatalf("models at %v%% of readings that do not all have it", *got.ModelsPercent)
+	}
+	// Once that reading has left the window, the part is back.
+	for range 40 {
+		got = m.after(10*time.Second, 90)
+	}
+	m.wantModels(got, 90)
+}
+
+// The sizes are for display only: one that cannot be true must not stop the worker.
+func TestNegativeModelSizesDoNotFailACheckIn(t *testing.T) {
+	for _, ps := range []string{`{"name":"qwen:latest","size":-1,"size_vram":0}`, `{"name":"qwen:latest","size":1000,"size_vram":-1}`} {
+		m := newMemoryRig(t)
+		m.ollama.ps = ps
+		got := m.after(0, 50)
+		m.want(got, 50, 0)
+		if got.ModelsPercent != nil || !strings.Contains(string(m.sent), `"loaded":["qwen:latest"]`) {
+			t.Errorf("%s: sent %s", ps, m.sent)
+		}
+	}
+}
+
 func TestOverviewNeverShowsMoreInModelsThanInUse(t *testing.T) {
 	r := newAdminRig(t)
 	for sent, want := range map[string]string{
