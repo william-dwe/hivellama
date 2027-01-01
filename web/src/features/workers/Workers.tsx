@@ -1,7 +1,8 @@
+import { useEffect, useRef, useState } from 'react'
 import type { Worker } from '../../shared/api/api'
 import { Icon } from '../../shared/ui/icons'
 import { Badge } from '../../shared/ui/Badge'
-import { gb } from '../../shared/lib/format'
+import { ago, fullSeen, gb } from '../../shared/lib/format'
 import { HiveMap } from './HiveMap'
 import { Disk, Memory } from './Share'
 import { StartOnDevice } from './StartOnDevice'
@@ -49,6 +50,40 @@ function List({ hub, workers, onAdd, onRotate, onRevoke }: Omit<Props, 'live'>) 
   )
 }
 
+function Seen({ id, last_seen }: { id: string; last_seen: string }) {
+  // Recomputed on every refresh so the text stays right while the page stays open.
+  const [now, setNow] = useState(() => Date.now())
+  const btn = useRef<HTMLButtonElement>(null)
+  const pop = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 5000)
+    return () => clearInterval(timer)
+  }, [])
+  // Anchor the popover under its button: this Chromium has no element anchors yet.
+  const show = () => {
+    pop.current?.showPopover()
+    const b = btn.current?.getBoundingClientRect()
+    const p = pop.current
+    if (b && p) {
+      p.style.left = `${Math.max(8, b.left)}px`
+      p.style.top = `${b.bottom + 6}px`
+    }
+  }
+  const hide = () => pop.current?.hidePopover()
+  const popId = `seen-pop-${id}`
+  return (
+    <>
+      {/* popoverTarget* is not in @types/react 19.3 yet; the DOM does the rest. */}
+      <button ref={btn} type="button" className="seen-btn muted" onFocus={show} onBlur={hide} {...({ popoverTargetAttribute: popId, popoverTargetAction: 'toggle' } as Record<string, string>)} aria-haspopup="dialog">
+        seen {ago(last_seen, now)}
+      </button>
+      <div ref={pop} id={popId} popover="auto" className="seen-pop muted">
+        {fullSeen(last_seen)}
+      </div>
+    </>
+  )
+}
+
 function Row({ hub, w, onRotate, onRevoke }: { hub: string; w: Worker } & Pick<Props, 'onRotate' | 'onRevoke'>) {
   const seen = w.state !== 'never_seen'
   const reported = hasReported(w)
@@ -74,7 +109,7 @@ function Row({ hub, w, onRotate, onRevoke }: { hub: string; w: Worker } & Pick<P
       </td>
       <td>
         <Badge state={w.state} />
-        {seen && <div className="muted">seen {new Date(w.last_seen).toLocaleTimeString()}</div>}
+        {seen && <div className="muted"><Seen id={w.name} last_seen={w.last_seen} /></div>}
         {reported && w.state !== 'online' && <div className="muted">values as last reported</div>}
       </td>
       {reported ? (

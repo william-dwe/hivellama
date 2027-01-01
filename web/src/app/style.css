@@ -84,6 +84,9 @@ th, td { text-align: left; vertical-align: top; padding: .75rem .6rem; border-bo
 th { white-space: nowrap; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 td { white-space: nowrap; }
 td .muted { font-size: 12px; }
+.seen-btn { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.seen-pop { margin: 0; max-width: max-content; padding: .35rem .6rem; font-size: 12px; background: var(--surface); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); inset: auto; position: fixed; }
+.seen-pop:not([popover]) { display: none; }
 .line .muted { white-space: normal; min-width: 14rem; }
 tbody tr:hover { background: var(--hover); }
 tbody tr:last-child td { border-bottom: 0; }
