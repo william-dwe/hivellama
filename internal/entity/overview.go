@@ -2,9 +2,6 @@ package entity
 
 import "time"
 
-// Version is the hub's, as reported to API consumers.
-const Version = "1.2.0"
-
 type WorkerState string
 
 const (
@@ -29,7 +26,7 @@ const (
 
 // Overview is the reply of GET /hive/api/v1/overview; see docs/ADMIN.md.
 type Overview struct {
-	Version  string `json:"version"`
+	Version  string `json:"version"` // the hub's
 	Revision string `json:"revision"`
 	// DiffersFromFile means the next change to hive.yaml will discard something.
 	DiffersFromFile bool `json:"differs_from_file"`
@@ -49,6 +46,7 @@ type WorkerView struct {
 type WorkerDetails struct {
 	LastSeen      time.Time        `json:"last_seen"`
 	Address       string           `json:"address"`
+	Version       string           `json:"version,omitempty"` // "" from an older worker
 	OllamaVersion string           `json:"ollama_version"`
 	RAMBytes      uint64           `json:"ram_bytes"`
 	FreeDiskBytes uint64           `json:"free_disk_bytes"`

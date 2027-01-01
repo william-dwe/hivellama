@@ -285,7 +285,7 @@ export function App() {
                 onPasswordSet={() => void loadSession()} onTheme={changeTheme} />
             )}
             {page === 'approve' && <Approve code={sub} run={run} />}
-            {page === 'workers' && <Workers workers={data.workers} live={!lost} onAdd={() => { setError(''); setAdding(true) }} onRotate={rotate} onRevoke={revoke} />}
+            {page === 'workers' && <Workers hub={data.version} workers={data.workers} live={!lost} onAdd={() => { setError(''); setAdding(true) }} onRotate={rotate} onRevoke={revoke} />}
             {page === 'models' && (
               <>
                 {data.differs_from_file && (

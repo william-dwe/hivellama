@@ -33,7 +33,7 @@ const usage = `usage:
        [--max-memory <GB>] [--max-disk <GB>] [--max-parallel <n>]
        [--keep-unused <10m|never>]
        [--port 11500] [--ollama <URL of your own Ollama>]
-  hive licenses`
+  hive version | licenses`
 
 func env(name, fallback string) string {
 	if v := os.Getenv(name); v != "" {
@@ -54,6 +54,10 @@ func main() {
 func run(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] == "licenses" {
 		_, err := fmt.Print(hivellama.Licenses)
+		return err
+	}
+	if len(args) == 1 && args[0] == "version" {
+		_, err := fmt.Println(entity.Version)
 		return err
 	}
 	if len(args) < 2 {

@@ -7,6 +7,7 @@ export type Worker = {
   // Everything below is missing for a worker that is never_seen.
   last_seen: string
   address: string
+  version?: string // missing from an older worker
   ollama_version: string
   ram_bytes: number
   free_disk_bytes: number

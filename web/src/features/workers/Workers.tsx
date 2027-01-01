@@ -5,8 +5,10 @@ import { gb } from '../../shared/lib/format'
 import { HiveMap } from './HiveMap'
 import { Disk, Memory } from './Share'
 import { StartOnDevice } from './StartOnDevice'
+import { hasReported, UpdateWorkers } from './UpdateWorkers'
 
 type Props = {
+  hub: string // its version
   workers: Worker[]
   live: boolean // false: the last refresh failed
   onAdd: () => void
@@ -14,17 +16,17 @@ type Props = {
   onRevoke: (name: string) => void
 }
 
-export function Workers({ workers, live, onAdd, onRotate, onRevoke }: Props) {
+export function Workers({ hub, workers, live, onAdd, onRotate, onRevoke }: Props) {
   return (
     <>
       <HiveMap workers={workers} live={live} />
-      <List workers={workers} onAdd={onAdd} onRotate={onRotate} onRevoke={onRevoke} />
+      <List hub={hub} workers={workers} onAdd={onAdd} onRotate={onRotate} onRevoke={onRevoke} />
       <StartOnDevice />
     </>
   )
 }
 
-function List({ workers, onAdd, onRotate, onRevoke }: Omit<Props, 'live'>) {
+function List({ hub, workers, onAdd, onRotate, onRevoke }: Omit<Props, 'live'>) {
   return (
     <section className="card">
       <div className="card-head">
@@ -37,19 +39,19 @@ function List({ workers, onAdd, onRotate, onRevoke }: Omit<Props, 'live'>) {
             <tr><th>Name</th><th>State</th><th>Memory</th><th>Disk</th><th>Installed</th><th aria-label="Actions" /></tr>
           </thead>
           <tbody>
-            {workers.map(w => <Row key={w.name} w={w} onRotate={onRotate} onRevoke={onRevoke} />)}
+            {workers.map(w => <Row key={w.name} hub={hub} w={w} onRotate={onRotate} onRevoke={onRevoke} />)}
             {!workers.length && <tr><td colSpan={6} className="empty">No workers yet.</td></tr>}
           </tbody>
         </table>
       </div>
+      <UpdateWorkers hub={hub} workers={workers} />
     </section>
   )
 }
 
-function Row({ w, onRotate, onRevoke }: { w: Worker } & Pick<Props, 'onRotate' | 'onRevoke'>) {
+function Row({ hub, w, onRotate, onRevoke }: { hub: string; w: Worker } & Pick<Props, 'onRotate' | 'onRevoke'>) {
   const seen = w.state !== 'never_seen'
-  // A worker that starts out draining has sent only its name and address.
-  const reported = seen && !!(w.ollama_version || w.ram_bytes)
+  const reported = hasReported(w)
   const loaded = new Set(w.loaded ?? [])
   const parallel = w.limits?.max_parallel
   return (
@@ -59,6 +61,8 @@ function Row({ w, onRotate, onRevoke }: { w: Worker } & Pick<Props, 'onRotate' |
         {seen && (
           <>
             <div className="muted">{w.address}</div>
+            {reported && <div className="muted">Hivellama {w.version ?? 'unknown'}</div>}
+            {reported && w.version && w.version !== hub && <div className="differs">differs from the hub, {hub}</div>}
             {w.ollama_version && <div className="muted">Ollama {w.ollama_version}</div>}
             {reported && parallel !== undefined && (
               <div className="muted">

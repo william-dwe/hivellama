@@ -207,6 +207,8 @@ Docker builds the dashboard itself. A plain `go build` without the npm step work
 
 - [docs/SETUP.md](docs/SETUP.md): commands, model list, updating, files and settings
 - [docs/ADMIN.md](docs/ADMIN.md): the dashboard, the admin API and how routing works
+- [CHANGELOG.md](CHANGELOG.md): what changed in each version
+- [docs/RELEASING.md](docs/RELEASING.md): version numbers, releasing, deploying a release and going back
 - [DESIGN.md](DESIGN.md): the original design and the reasons behind it
 
 ## License

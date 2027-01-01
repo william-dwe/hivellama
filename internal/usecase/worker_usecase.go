@@ -170,7 +170,7 @@ func (u *WorkerUsecaseImpl) memoryUse(total uint64) *entity.MemoryUse {
 }
 
 func (u *WorkerUsecaseImpl) report(ctx context.Context) (entity.Report, error) {
-	r := entity.Report{Name: u.Name, Address: u.Address, RAMBytes: u.Host.RAMBytes(), Limits: u.Limits}
+	r := entity.Report{Version: entity.Version, Name: u.Name, Address: u.Address, RAMBytes: u.Host.RAMBytes(), Limits: u.Limits}
 	r.MemoryUse = u.memoryUse(r.RAMBytes)
 	var err error
 	if r.OllamaVersion, err = u.Ollama.Version(ctx); err != nil {

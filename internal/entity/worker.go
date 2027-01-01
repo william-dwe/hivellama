@@ -25,6 +25,9 @@ type Report struct {
 	Draining      bool              `json:"draining"`
 	Limits
 
+	// Version is the worker program's; "" from a worker older than 1.3.0.
+	Version string `json:"version,omitempty"`
+
 	// FreeDiskUnknown says the 0 in FreeDiskBytes is a failed reading, not a full disk.
 	FreeDiskUnknown bool `json:"free_disk_unknown,omitempty"`
 

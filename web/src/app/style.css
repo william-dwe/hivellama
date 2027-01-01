@@ -302,6 +302,10 @@ select:disabled { opacity: .55; }
   background: repeating-linear-gradient(135deg, var(--muted) 0 1.5px, var(--surface) 1.5px 4px); }
 .share .note-line { margin-top: .2rem; font-size: 12px; white-space: normal; }
 
+.workers .differs { color: var(--amber); font-size: 12px; font-weight: 600; }
+.update { margin-top: 1rem; }
+.update p { margin-top: .4rem; }
+
 /* Commands to run on a device */
 .steps { display: flex; flex-direction: column; gap: .75rem; margin: .75rem 0 0; padding-left: 1.4rem; }
 .steps li::marker { color: var(--muted); font-weight: 600; }
