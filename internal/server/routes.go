@@ -22,6 +22,7 @@ func HubRoutes(h *handler.HubHandler, a *handler.AdminHandler) http.Handler {
 	}
 	mux.HandleFunc("GET /v1/models", h.Models)
 	mux.HandleFunc("POST /hive/checkin", h.Checkin)
+	mux.Handle("GET /{$}", http.RedirectHandler("/dashboard", http.StatusFound))
 	mux.Handle("GET /status", http.RedirectHandler("/dashboard", http.StatusFound))
 	mux.HandleFunc("GET /dashboard", a.Dashboard)
 	mux.HandleFunc("GET /dashboard/{file}", a.Dashboard)
