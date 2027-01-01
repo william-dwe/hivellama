@@ -159,6 +159,9 @@ other points below have no recorded answer here.
   (timeout; UFW is the likely cause). The `vps` entries in the example above don't work
   until this is solved.
 - The hub checks fit from the installed size or `size_gb`; with neither it doesn't check.
+  A worker that knows its models folder checks the free disk itself, with the sizes Ollama
+  reports and what is already fetched. For any other worker the hub compares `size_gb` with
+  the free space.
 
 ## Prior art
 
