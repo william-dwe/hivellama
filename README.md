@@ -213,6 +213,7 @@ Docker builds the dashboard itself. A plain `go build` without the npm step work
 
 Hivellama is open source under the [MIT License](LICENSE). The licenses of the third-party code in it
 are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The built program prints both files with `hive licenses`.
 
 When a dependency or the Go version changes, update that file by hand. These commands list what ships,
 and each folder they print holds the license files to copy. Go's license is `$(go env GOROOT)/LICENSE`,

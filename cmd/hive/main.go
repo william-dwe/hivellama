@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/william-dwe/hivellama"
 	"github.com/william-dwe/hivellama/internal/entity"
 	"github.com/william-dwe/hivellama/internal/repository"
 	"github.com/william-dwe/hivellama/internal/server"
@@ -31,7 +32,8 @@ const usage = `usage:
   hive worker up|config [--hub http://<hub>:11600] [--name <name>]
        [--max-memory <GB>] [--max-disk <GB>] [--max-parallel <n>]
        [--keep-unused <10m|never>]
-       [--port 11500] [--ollama <URL of your own Ollama>]`
+       [--port 11500] [--ollama <URL of your own Ollama>]
+  hive licenses`
 
 func env(name, fallback string) string {
 	if v := os.Getenv(name); v != "" {
@@ -50,6 +52,10 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
+	if len(args) == 1 && args[0] == "licenses" {
+		_, err := fmt.Print(hivellama.Licenses)
+		return err
+	}
 	if len(args) < 2 {
 		return errors.New(usage)
 	}
