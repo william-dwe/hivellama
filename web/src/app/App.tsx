@@ -8,6 +8,7 @@ import { Approve } from '../features/workers/Approve'
 import { Endpoint } from '../features/keys/Endpoint'
 import { deletes, sameModel, TYPES } from '../features/models/types'
 import { Icon, type IconName } from '../shared/ui/icons'
+import { Logo } from '../shared/ui/Logo'
 import { Login } from '../features/auth/Login'
 import { ModelForm } from '../features/models/ModelForm'
 import { ModelNotFound, ModelPage } from '../features/models/ModelPage'
@@ -229,7 +230,7 @@ export function App() {
       <aside className="sidebar pane">
         <div className="lights" aria-hidden="true"><i /><i /><i /></div>
         <div className="brand">
-          <span className="logo"><Icon name="bee" /></span>
+          <Logo />
           <div>
             <strong>Hivellama</strong>
             <span className="muted">hub {data.version}</span>

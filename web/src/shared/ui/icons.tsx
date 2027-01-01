@@ -2,8 +2,7 @@
 // From Lucide 1.98.0 (lucide-static on npm), each icon's shapes joined into one path. The comment
 // gives the icon's name there. License: THIRD_PARTY_NOTICES.md.
 const PATHS = {
-  // Not from Lucide, which has no bee. Its source was not recorded.
-  bee: 'M12 9c-2.5 0-4 2.3-4 5.6S9.6 21.5 12 21.5s4-3.6 4-6.9S14.5 9 12 9zM8.2 13.2h7.6M8.4 17.2h7.2M8.6 11.4C5.4 11.6 2.6 10 2.8 8s3.8-2.2 7.4 1.6M15.4 11.4c3.2.2 6-1.4 5.8-3.4s-3.800-2.200-7.400 1.600M10.500 9.200 9 4.500M13.500 9.200 15 4.500',
+  bee: 'M8 2l1.88 1.88M14.12 3.88 16 2M9 7V6a3 3 0 1 1 6 0v1M5 7a3 3 0 1 0 2.2 5.1C9.1 10 12 7 12 7s2.9 3 4.8 5.1A3 3 0 1 0 19 7ZM7.56 12h8.87M7.5 17h9M15.5 10.7c.9.9 1.4 2.1 1.5 3.3 0 5.8-5 8-5 8s-5-2.2-5-8c.1-1.2.6-2.4 1.5-3.3', // bee, from @lucide/lab 0.25.0: Lucide itself has none
   gear: 'M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3', // sliders-horizontal
   chat: 'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z', // message-square
   vector: 'M10.586 5.414l-5.172 5.172M18.586 13.414l-5.172 5.172M6 12h12M10 20a2 2 0 1 0 4 0 2 2 0 1 0-4 0zM10 4a2 2 0 1 0 4 0 2 2 0 1 0-4 0zM18 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0zM2 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0z', // waypoints

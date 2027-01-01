@@ -16,9 +16,8 @@ the work of others, listed here with their licenses. Tools used only to build or
 | react-dom | 19.3.1 | dashboard | [MIT](#mit) |
 | scheduler | 0.28.0 | dashboard | [MIT](#mit) |
 | [9router](https://github.com/decolua/9router) | license read at commit 42a5751 | dashboard: its surfaces and shapes follow 9router's | [MIT](#mit) |
-| [Lucide](https://lucide.dev) | 1.98.0 | dashboard: its icons, except `bee` | [ISC, and MIT for the icons from Feather](#lucide) |
-
-The source of the `bee` icon in `web/src/shared/ui/icons.tsx` was not recorded.
+| [Lucide](https://lucide.dev) | 1.98.0 | dashboard: its icons, except the bee | [ISC, and MIT for the icons from Feather](#lucide) |
+| [@lucide/lab](https://www.npmjs.com/package/@lucide/lab) | 0.25.0 | dashboard: the bee icon | [ISC](#lucide) |
 
 ## MIT
 
@@ -114,7 +113,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Lucide
 
-Its LICENSE file. The dashboard uses icons from both parts:
+The LICENSE file, the same in Lucide and @lucide/lab. The dashboard uses icons from both parts:
 
 ```text
 ISC License

@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { call } from '../../shared/api/api'
-import { Icon } from '../../shared/ui/icons'
+import { Logo } from '../../shared/ui/Logo'
 
 type Props = { passwordSet: boolean; themeButton: ReactNode; onSignedIn: () => void }
 
@@ -27,7 +27,7 @@ export function Login({ passwordSet, themeButton, onSignedIn }: Props) {
       <div className="signin-theme">{themeButton}</div>
       <div className="signin-box stack">
         <div className="signin-title">
-          <span className="logo"><Icon name="bee" /></span>
+          <Logo />
           <h1>Hivellama</h1>
           <p className="muted">
             {passwordSet ? 'Enter your password to access the dashboard' : 'Sign in with the admin key, then set a password'}
