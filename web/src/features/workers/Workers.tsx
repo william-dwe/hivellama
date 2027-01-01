@@ -1,7 +1,8 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Worker } from '../../shared/api/api'
 import { Icon } from '../../shared/ui/icons'
 import { Badge } from '../../shared/ui/Badge'
-import { gb } from '../../shared/lib/format'
+import { ago, fullSeen, gb } from '../../shared/lib/format'
 import { HiveMap } from './HiveMap'
 import { Disk, Memory } from './Share'
 import { StartOnDevice } from './StartOnDevice'
@@ -20,13 +21,21 @@ export function Workers({ hub, workers, live, onAdd, onRotate, onRevoke }: Props
   return (
     <>
       <HiveMap workers={workers} live={live} />
-      <List hub={hub} workers={workers} onAdd={onAdd} onRotate={onRotate} onRevoke={onRevoke} />
+      <List hub={hub} workers={workers} live={live} onAdd={onAdd} onRotate={onRotate} onRevoke={onRevoke} />
       <StartOnDevice />
     </>
   )
 }
 
-function List({ hub, workers, onAdd, onRotate, onRevoke }: Omit<Props, 'live'>) {
+function List({ hub, workers, live, onAdd, onRotate, onRevoke }: Props) {
+  // Each refresh renders the rows again, which keeps "seen ... ago" right. While
+  // refreshes fail nothing else does, so render on a timer then.
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    if (live) return
+    const timer = setInterval(() => setTick(n => n + 1), 5000)
+    return () => clearInterval(timer)
+  }, [live])
   return (
     <section className="card">
       <div className="card-head">
@@ -46,6 +55,66 @@ function List({ hub, workers, onAdd, onRotate, onRevoke }: Omit<Props, 'live'>) 
       </div>
       <UpdateWorkers hub={hub} workers={workers} />
     </section>
+  )
+}
+
+// How long ago the worker was seen, with the date and time in a popover on hover,
+// tap or keyboard focus. A popover is drawn above everything, so .table-wrap cannot
+// clip it; the browser closes it on Escape and on a tap elsewhere.
+function Seen({ lastSeen }: { lastSeen: string }) {
+  const id = useId()
+  const button = useRef<HTMLButtonElement>(null)
+  const popover = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const isOpen = () => popover.current!.matches(':popover-open')
+  const hide = () => { if (isOpen()) popover.current!.hidePopover() }
+
+  // Under the button, or over it at the bottom of the screen, and closed once the
+  // button is scrolled out of sight. CSS anchors are still too new for this.
+  const place = () => {
+    if (!isOpen()) return
+    const b = button.current!.getBoundingClientRect()
+    const hidden = ['.table-wrap', '.scroll-region'].some(area => {
+      const a = button.current!.closest(area)!.getBoundingClientRect()
+      return b.right <= a.left || b.left >= a.right || b.bottom <= a.top || b.top >= a.bottom
+    })
+    if (hidden || b.bottom <= 0 || b.top >= innerHeight) return hide()
+    const p = popover.current!
+    const below = b.bottom + 6
+    p.style.left = `${Math.max(8, Math.min(b.left, document.documentElement.clientWidth - p.offsetWidth - 8))}px`
+    p.style.top = `${below + p.offsetHeight > innerHeight - 8 ? b.top - 6 - p.offsetHeight : below}px`
+  }
+  const show = () => {
+    if (!isOpen()) popover.current!.showPopover()
+    place()
+  }
+
+  useLayoutEffect(place) // a refresh may move the row
+  useEffect(() => {
+    if (!open) return
+    addEventListener('scroll', place, true) // true: the table and the page scroll, not the window
+    addEventListener('resize', place)
+    return () => {
+      removeEventListener('scroll', place, true)
+      removeEventListener('resize', place)
+    }
+  })
+
+  return (
+    <>
+      {/* popoverTarget tells the browser a tap on the button is not a tap elsewhere. */}
+      <button ref={button} type="button" className="seen-btn" popoverTarget={id} popoverTargetAction="show"
+        aria-describedby={id} onClick={show}
+        onPointerEnter={e => { if (e.pointerType === 'mouse') show() }}
+        onPointerLeave={e => { if (e.pointerType === 'mouse' && !e.currentTarget.matches(':focus-visible')) hide() }}
+        onFocus={e => { if (e.currentTarget.matches(':focus-visible')) show() }}
+        onBlur={hide}>
+        seen {ago(lastSeen)}
+      </button>
+      <div ref={popover} id={id} popover="auto" className="seen-pop muted" onToggle={e => setOpen(e.newState === 'open')}>
+        {fullSeen(lastSeen)}
+      </div>
+    </>
   )
 }
 
@@ -74,7 +143,7 @@ function Row({ hub, w, onRotate, onRevoke }: { hub: string; w: Worker } & Pick<P
       </td>
       <td>
         <Badge state={w.state} />
-        {seen && <div className="muted">seen {new Date(w.last_seen).toLocaleTimeString()}</div>}
+        {seen && <div className="muted"><Seen lastSeen={w.last_seen} /></div>}
         {reported && w.state !== 'online' && <div className="muted">values as last reported</div>}
       </td>
       {reported ? (
