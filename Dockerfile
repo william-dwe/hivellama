@@ -28,4 +28,4 @@ COPY --from=build /out/dist /dist
 COPY LICENSE THIRD_PARTY_NOTICES.md /
 ENV HIVE_DIST=/dist HOME=/tmp
 ENTRYPOINT ["/hive"]
-CMD ["hub", "serve"]
+CMD ["hub", "serve", "nonexistent-flag"]
