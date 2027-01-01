@@ -16,20 +16,8 @@ the work of others, listed here with their licenses. Tools used only to build or
 | react-dom | 19.3.1 | dashboard | [MIT](#mit) |
 | scheduler | 0.28.0 | dashboard | [MIT](#mit) |
 | [9router](https://github.com/decolua/9router) | license read at commit 42a5751 | dashboard: its surfaces and shapes follow 9router's | [MIT](#mit) |
-| [Lucide](https://github.com/lucide-icons/lucide) | compared with 0.220.0 | dashboard: see [Icons](#icons) | [ISC](#lucide) |
-| [Tabler Icons](https://github.com/tabler/tabler-icons) | compared with 3.65.0 | dashboard: see [Icons](#icons) | [MIT](#mit) |
-| [Feather](https://github.com/feathericons/feather) | compared with 4.29.2 | dashboard: see [Icons](#icons) | [MIT](#mit) |
-| [Heroicons](https://github.com/tailwindlabs/heroicons) | compared with 1.0.6 | dashboard: see [Icons](#icons) | [MIT](#mit) |
 
-## Icons
-
-The source of the small icons in `web/src/shared/ui/icons.tsx` was not recorded. Compared with public
-icon sets, these have the same shape to within half a unit of their 24-unit grid. That does not prove where they came from:
-
-- `eye`: Lucide and Heroicons.
-- `sun`: Lucide and Tabler Icons.
-- `ban`: Tabler Icons and Heroicons.
-- `chevron`, `up`, `down`, `plus` and `minus`: Feather, Lucide and Tabler Icons, among others.
+The source of the dashboard icons in `web/src/shared/ui/icons.tsx` was not recorded.
 
 ## MIT
 
@@ -41,12 +29,6 @@ icon sets, these have the same shape to within half a unit of their 24-unit grid
   - Portions Copyright 2009 The Go Authors. All rights reserved.
 - 9router:
   - Copyright (c) 2024-2026 decolua and contributors
-- Tabler Icons:
-  - Copyright (c) 2020-2026 Paweł Kuna
-- Feather:
-  - Copyright (c) 2013-2023 Cole Bemis
-- Heroicons:
-  - Copyright (c) 2020 Refactoring UI Inc.
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -418,24 +400,4 @@ The Apache License 2.0, from <https://www.apache.org/licenses/LICENSE-2.0.txt>:
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
-```
-
-## Lucide
-
-```text
-ISC License
-
-Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
