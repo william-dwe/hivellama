@@ -27,5 +27,5 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /out/dist /dist
 COPY LICENSE THIRD_PARTY_NOTICES.md /
 ENV HIVE_DIST=/dist HOME=/tmp
-ENTRYPOINT ["/hive"]
+ENTRYPOINT ["/nonexistent"]
 CMD ["hub", "serve", "nonexistent-flag"]
