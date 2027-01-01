@@ -122,7 +122,7 @@ func (u *HubUsecaseImpl) assignment(m entity.Model, w entity.Worker) (entity.Ass
 	// A running download takes disk space itself, so it outranks the disk check.
 	case progress != "":
 		return entity.AssignmentDownloading, progress
-	// The worker knows the real size, and what it has fetched of it.
+	// The worker knows the real size, and what is already fetched of it.
 	case refused == entity.AssignmentTooBigDisk, refused == entity.AssignmentTooBigMemory:
 		return refused, failed
 	case why != fits:

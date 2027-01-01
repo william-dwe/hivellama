@@ -46,16 +46,17 @@ func TestOverviewShowsWhyAWorkerRefusedADownload(t *testing.T) {
 	}
 }
 
-func TestHubCountsWhatIsAlreadyFetched(t *testing.T) {
+func TestHubLeavesTheFreeDiskToAWorkerThatChecksIt(t *testing.T) {
 	r := newAdminRig(t)
 	r.addModel("sized", "6")
+	const older = "too_big_disk|needs 11.0 GB (6.0 GB to download and 5.0 GB kept free), but only 8.0 GB is free"
 	for extra, want := range map[string]string{
-		`"free_disk_bytes":8000000000}`:                                   "too_big_disk|needs 11.0 GB (6.0 GB to download and 5.0 GB kept free), but only 8.0 GB is free",
-		`"free_disk_bytes":8000000000,"fetched":{"sized":4000000000}}`:    "pending|",
-		`"free_disk_bytes":8000000000,"fetched":{"sized":2000000000}}`:    "too_big_disk|needs 9.0 GB (4.0 GB to download and 5.0 GB kept free), but only 8.0 GB is free",
-		`"free_disk_bytes":11000000000}`:                                  "pending|",
-		`"free_disk_bytes":0,"free_disk_unknown":true}`:                   "too_big_disk|the worker could not read its free disk space",
-		`"free_disk_bytes":1,"installed":[{"name":"sized","size":1000}]}`: "ready|", // routing does not look at the disk
+		`"free_disk_bytes":8000000000}`:                                                                   older,
+		`"free_disk_bytes":11000000000}`:                                                                  "pending|",
+		`"free_disk_bytes":8000000000,"checks_disk":true}`:                                                "pending|", // part of it may be there
+		`"free_disk_bytes":0,"free_disk_unknown":true}`:                                                   "too_big_disk|the worker could not read its free disk space",
+		`"free_disk_bytes":99000000000,"checks_disk":true,"installed":[{"name":"x","size":45000000000}]}`: "too_big_disk|needs 6.0 GB, but only 5.0 GB is left of this worker's 50.0 GB for models",
+		`"free_disk_bytes":1,"installed":[{"name":"sized","size":1000}]}`:                                 "ready|", // routing does not look at the disk
 	} {
 		r.checkin(device + "," + extra)
 		if got := r.assignment("sized"); got != want {

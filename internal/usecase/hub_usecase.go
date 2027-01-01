@@ -134,7 +134,7 @@ func (u *HubUsecaseImpl) Checkin(key string, r entity.Report) (entity.CheckinRep
 		}
 		reply.Keep = append(reply.Keep, m.Name)
 		if why, _ := u.misfit(m, w); why == fits {
-			reply.Models = append(reply.Models, entity.Assignment{Name: m.Name, Type: m.Type, KeepLoaded: m.KeepLoaded})
+			reply.Models = append(reply.Models, entity.Assignment{Name: m.Name, Type: m.Type, KeepLoaded: m.KeepLoaded, Since: u.Config.AssignedSince(m.Name, w.Name)})
 		}
 	}
 	return reply, nil
@@ -144,7 +144,8 @@ const fits = entity.AssignmentState("")
 
 // misfit says why a model can't be assigned to a worker, or fits; for the disk
 // also in words. The size comes from the installed copy, else from size_gb; with
-// neither only the worker checks, once Ollama tells it the size.
+// neither only the worker checks, once Ollama tells it the size. The free disk is
+// left to a worker that checks it: part of the model may be there already.
 func (u *HubUsecaseImpl) misfit(m entity.Model, w entity.Worker) (entity.AssignmentState, string) {
 	size, installed := w.InstalledSize(m.Name)
 	if !installed {
@@ -157,17 +158,11 @@ func (u *HubUsecaseImpl) misfit(m entity.Model, w entity.Worker) (entity.Assignm
 		return entity.AssignmentTooBigMemory, ""
 	case installed:
 		return fits, ""
-	case w.FreeDiskUnknown:
+	case w.FreeDiskUnknown && !w.ChecksDisk:
 		return entity.AssignmentTooBigDisk, "the worker could not read its free disk space"
 	}
-	fetched := uint64(0)
-	for name, n := range w.Fetched {
-		if entity.CanonicalName(name) == entity.CanonicalName(m.Name) {
-			fetched = n
-		}
-	}
-	if why := (entity.Space{Size: size, Missing: size - min(size, fetched), Used: w.UsedDisk(), Limit: w.MaxDiskBytes,
-		Free: w.FreeDiskBytes}).Problem(entity.DiskReserve); why != "" {
+	if why := (entity.Space{Size: size, Missing: size, Used: w.UsedDisk(), Limit: w.MaxDiskBytes,
+		Free: w.FreeDiskBytes, FreeUnknown: w.ChecksDisk}).Problem(entity.DiskReserve); why != "" {
 		return entity.AssignmentTooBigDisk, why
 	}
 	return fits, ""

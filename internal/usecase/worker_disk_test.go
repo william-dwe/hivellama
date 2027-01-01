@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -18,7 +20,12 @@ import (
 
 // layer is one file of a model in the fake Ollama; lose is how much of its
 // progress Ollama takes back once, as it does when a part is tried again.
-type layer struct{ size, have, lose uint64 }
+// Of have, Ollama does not know the last forgot bytes: it fetches them again, to
+// the same place. nosize leaves the sizes out of its progress.
+type layer struct {
+	size, have, lose, forgot uint64
+	nosize                   bool
+}
 
 // device is a made-up disk with an Ollama that downloads to it, 1 GB at a time.
 // It is also the worker's host and hub.
@@ -28,6 +35,8 @@ type device struct {
 	mu        sync.Mutex
 	free      uint64
 	unknown   bool
+	guess     bool   // the free space may be another disk's
+	models    string // the file /api/show gives for an installed model
 	lowest    uint64 // the least free space there ever was
 	layers    []layer
 	installed []entity.InstalledModel
@@ -37,6 +46,9 @@ type device struct {
 	now       time.Time
 	assigned  []string
 	last      entity.Report
+	hub       *HubUsecaseImpl // nil: the device plays the hub itself
+	ollama    string
+	limits    entity.Limits
 
 	u *WorkerUsecaseImpl
 }
@@ -45,9 +57,67 @@ func newDevice(t *testing.T, free uint64, limits entity.Limits, layers ...layer)
 	d := &device{t: t, free: free, lowest: free, layers: layers, assigned: []string{"qwen"}, now: time.Now()}
 	s := httptest.NewServer(d)
 	t.Cleanup(s.Close)
-	d.u = NewWorkerUsecase(WorkerConfig{Ollama: repository.NewOllamaRepository(s.URL), Hub: d, Host: d, Limits: limits,
-		Now: func() time.Time { d.mu.Lock(); defer d.mu.Unlock(); return d.now }})
+	d.ollama, d.limits = s.URL, limits
+	d.restart()
 	return d
+}
+
+// restart replaces the worker with one that knows nothing yet.
+func (d *device) restart() {
+	d.u = NewWorkerUsecase(WorkerConfig{Name: "alpha", Address: "100.64.0.1:11500", Key: "key",
+		Ollama: repository.NewOllamaRepository(d.ollama), Hub: d, Host: d, Limits: d.limits,
+		Now: func() time.Time { d.mu.Lock(); defer d.mu.Unlock(); return d.now }})
+}
+
+// useHub puts a real hub behind the worker, with these models.
+func (d *device) useHub(models string) (edit func(func([]entity.Model) []entity.Model)) {
+	d.t.Helper()
+	dir := d.t.TempDir()
+	seed := filepath.Join(dir, "hive.yaml")
+	if err := os.WriteFile(seed, []byte(models), 0o600); err != nil {
+		d.t.Fatal(err)
+	}
+	cfg, err := repository.NewConfigRepository(filepath.Join(dir, "models.yaml"), seed)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "keys.json"), []byte(`{"workers":{"alpha":"key"}}`), 0o600); err != nil {
+		d.t.Fatal(err)
+	}
+	d.hub = NewHubUsecase(HubConfig{Keys: repository.NewKeyRepository(filepath.Join(dir, "keys.json")), Config: cfg,
+		Workers: repository.NewWorkerRepository()})
+	return func(change func([]entity.Model) []entity.Model) {
+		d.t.Helper()
+		if _, err := cfg.Update(func(m []entity.Model) ([]entity.Model, error) { return change(m), nil }); err != nil {
+			d.t.Fatal(err)
+		}
+	}
+}
+
+func (d *device) GuessesDisk() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.guess
+}
+
+func (d *device) LocateModels(file string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if file == "/big/blobs/sha256-abc" {
+		d.guess = false
+	}
+	return !d.guess
+}
+
+func (d *device) PartialBytes(part string) (n uint64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i, l := range d.layers {
+		if part == fmt.Sprintf("layer%d", i) {
+			n = l.have
+		}
+	}
+	return n
 }
 
 func (*device) RAMBytes() uint64                               { return 48e9 }
@@ -66,6 +136,9 @@ func (d *device) Checkin(_ context.Context, r entity.Report) (entity.CheckinRepl
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.last = r
+	if d.hub != nil {
+		return d.hub.Checkin("key", r)
+	}
 	reply := entity.CheckinReply{Keep: d.assigned}
 	for _, name := range d.assigned {
 		reply.Models = append(reply.Models, entity.Assignment{Name: name})
@@ -77,6 +150,10 @@ func (d *device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/pull":
 		d.pull(w, r)
+	case "/api/show":
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]any{"modelfile": "# FROM qwen\nFROM " + d.models + "\nTEMPLATE x\n"})
 	case "/api/tags":
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -95,12 +172,16 @@ func (d *device) pull(w http.ResponseWriter, r *http.Request) {
 	for i := range d.layers {
 		l := &d.layers[i]
 		total += l.size
-		counted := l.have
+		counted := l.have - l.forgot
 		// The worker gets ample time for its first look at a part: the tests
 		// at the exact limit need it to come before the disk changes.
 		pause := 200 * time.Millisecond
 		for {
-			fmt.Fprintf(w, `{"status":"pulling layer%d","total":%d,"completed":%d}`+"\n", i, l.size, counted)
+			if l.nosize {
+				fmt.Fprintf(w, `{"status":"pulling layer%d"}`+"\n", i)
+			} else {
+				fmt.Fprintf(w, `{"status":"pulling layer%d","total":%d,"completed":%d}`+"\n", i, l.size, counted)
+			}
 			w.(http.Flusher).Flush()
 			if l.have == l.size {
 				break
@@ -112,6 +193,13 @@ func (d *device) pull(w http.ResponseWriter, r *http.Request) {
 				pause = 20 * time.Millisecond
 			}
 			d.mu.Lock()
+			if l.forgot > 0 { // written over: takes no space
+				step := min(1e9, l.forgot)
+				l.forgot -= step
+				counted += step
+				d.mu.Unlock()
+				continue
+			}
 			step := min(1e9, l.size-l.have)
 			if d.free < step {
 				d.free, d.lowest = 0, 0
@@ -316,7 +404,7 @@ func TestReassignedModelIsTriedAgain(t *testing.T) {
 	d := newDevice(t, 30e9, entity.Limits{}, layer{size: 40e9})
 	d.sync(0)
 	d.set(func() { d.assigned = nil })
-	if r := d.sync(5 * time.Minute); len(r.Pulling)+len(r.TooBig)+len(r.Fetched) > 0 {
+	if r := d.sync(5 * time.Minute); len(r.Pulling)+len(r.TooBig) > 0 {
 		t.Errorf("still reported: %+v", r)
 	}
 	d.set(func() { d.assigned = []string{"qwen"} })
@@ -324,29 +412,111 @@ func TestReassignedModelIsTriedAgain(t *testing.T) {
 	d.wantPulls(2)
 }
 
+const sized = "models:\n  qwen: { type: chat, workers: [alpha], size_gb: 40 }\n"
+
+func TestPartFetchedModelWithASizeContinuesAfterARestart(t *testing.T) {
+	d := newDevice(t, 50e9, entity.Limits{}, layer{size: 40e9})
+	d.useHub(sized)
+	d.failAt = 30e9
+	d.sync(0)
+	d.set(func() { d.failAt = 0 })
+	d.restart()
+	d.sync(5 * time.Minute)
+	d.wantInstalled(true)
+}
+
+func TestModelWithASizeThatCannotFitIsTriedOnce(t *testing.T) {
+	d := newDevice(t, 30e9, entity.Limits{}, layer{size: 40e9})
+	d.useHub(sized)
+	for range 20 {
+		wantRefused(t, d.sync(5*time.Minute), entity.AssignmentTooBigDisk, "needs 45.0 GB", "only 30.0 GB is free")
+	}
+	d.wantPulls(1)
+}
+
+func TestHubRefusesASizedModelWhenTheDiskIsUnreadable(t *testing.T) {
+	d := newDevice(t, 30e9, entity.Limits{}, layer{size: 40e9})
+	d.useHub(sized)
+	d.unknown = true
+	d.sync(0)
+	d.wantPulls(0)
+}
+
+func TestFreeSpaceOfAnotherDiskRefusesNothing(t *testing.T) {
+	for _, models := range []string{"", sized} {
+		d := newDevice(t, 3e9, entity.Limits{}, layer{size: 2e9, have: 1e9})
+		if models != "" {
+			d.useHub(models)
+		}
+		d.guess = true
+		d.sync(0)
+		d.wantInstalled(true)
+	}
+}
+
+func TestInstalledModelTellsWhichDiskToRead(t *testing.T) {
+	d := newDevice(t, 30e9, entity.Limits{}, layer{size: 40e9})
+	d.guess, d.models = true, "/big/blobs/sha256-abc"
+	d.installed = []entity.InstalledModel{{Name: "other", Size: 1e9}}
+	wantRefused(t, d.sync(0), entity.AssignmentTooBigDisk, "needs 45.0 GB")
+}
+
+func TestResumeWhenOllamaForgotPartOfTheProgress(t *testing.T) {
+	d := newDevice(t, 20e9, entity.Limits{}, layer{size: 40e9, have: 30e9, forgot: 15e9})
+	d.sync(0)
+	d.wantInstalled(true)
+
+	d = newDevice(t, 14e9, entity.Limits{}, layer{size: 40e9, have: 30e9, forgot: 15e9})
+	wantRefused(t, d.sync(0), entity.AssignmentTooBigDisk, "needs 15.0 GB")
+	d.sync(time.Hour)
+	d.wantPulls(1)
+}
+
+func TestQuicklyReassignedModelIsTriedAgain(t *testing.T) {
+	d := newDevice(t, 30e9, entity.Limits{}, layer{size: 40e9})
+	edit := d.useHub("models:\n  qwen: { type: chat, workers: [alpha] }\n")
+	d.sync(0)
+	d.sync(time.Hour)
+	d.wantPulls(1)
+	edit(func([]entity.Model) []entity.Model { return nil })
+	edit(func([]entity.Model) []entity.Model {
+		return []entity.Model{{Name: "qwen", Type: entity.TypeChat, Workers: []string{"alpha"}}}
+	})
+	d.set(func() { d.layers[0].size = 10e9 })
+	d.sync(10 * time.Second)
+	d.wantPulls(2)
+	d.wantInstalled(true)
+}
+
+func TestDownloadWithoutSizesLeavesAReserve(t *testing.T) {
+	d := newDevice(t, 30e9, entity.Limits{}, layer{size: 40e9, nosize: true})
+	for range 5 {
+		wantRefused(t, d.sync(5*time.Minute), entity.AssignmentTooBigDisk, "5.0 GB free")
+	}
+	d.wantPulls(1)
+	if d.lowest < 1e9 {
+		t.Errorf("only %d bytes were left", d.lowest)
+	}
+
+	d = newDevice(t, 4e9, entity.Limits{}, layer{size: 1e9})
+	wantRefused(t, d.sync(0), entity.AssignmentTooBigDisk, "5.0 GB free", "only 4.0 GB")
+	d.wantPulls(0)
+}
+
+func TestRefusalOutlivesAFailedDiskReading(t *testing.T) {
+	d := newDevice(t, 30e9, entity.Limits{}, layer{size: 40e9})
+	d.sync(0)
+	d.set(func() { d.unknown = true })
+	wantRefused(t, d.sync(time.Hour), entity.AssignmentTooBigDisk, "needs 45.0 GB", "only 30.0 GB is free")
+	d.wantPulls(1)
+	d.set(func() { d.unknown, d.free = false, 60e9 })
+	d.sync(time.Minute)
+	d.wantInstalled(true)
+}
+
 func TestUnknownFreeDiskIsNotChecked(t *testing.T) {
 	d := newDevice(t, 30e9, entity.Limits{}, layer{size: 29e9})
 	d.unknown = true
 	d.sync(0)
-	d.wantInstalled(true)
-}
-
-func TestFailedDownloadReportsWhatItFetched(t *testing.T) {
-	d := newDevice(t, 100e9, entity.Limits{}, layer{size: 20e9})
-	d.failAt = 12e9
-	r := d.sync(0)
-	if !strings.Contains(r.Pulling["qwen"], "connection reset") || len(r.TooBig) > 0 {
-		t.Errorf("reported %v %v", r.Pulling, r.TooBig)
-	}
-	// The last GB arrived after the last progress line.
-	if r.Fetched["qwen"] != 11e9 {
-		t.Errorf("fetched %d", r.Fetched["qwen"])
-	}
-	d.sync(time.Minute)
-	d.wantPulls(1)
-	d.failAt = 0
-	if r = d.sync(5 * time.Minute); len(r.Fetched) > 0 {
-		t.Errorf("fetched %v after the end", r.Fetched)
-	}
 	d.wantInstalled(true)
 }

@@ -11,7 +11,7 @@ const DiskReserve uint64 = 5e9
 
 // Space is what a model needs on a device, and what the device has.
 type Space struct {
-	Size    uint64 // the whole model, as far as it is known
+	Size    uint64 // the whole model, as far as it is known; 0 is not at all
 	Missing uint64 // the part of Size that is not on the disk yet
 	Used    uint64 // all downloaded models together
 	Limit   uint64 // of Used; 0 means none
@@ -28,6 +28,8 @@ func (s Space) Problem(reserve uint64) string {
 	case s.Limit > 0 && s.Used+s.Size > s.Limit:
 		return fmt.Sprintf("needs %s, but only %s is left of this worker's %s for models",
 			atLeast(s.Size), atMost(s.Limit-s.Used), atMost(s.Limit))
+	case !s.FreeUnknown && s.Size == 0 && reserve > s.Free:
+		return fmt.Sprintf("a download must leave %s free, but only %s is free", atLeast(reserve), atMost(s.Free))
 	case !s.FreeUnknown && s.Missing > 0 && s.Missing+reserve > s.Free:
 		return fmt.Sprintf("needs %s (%s to download and %s kept free), but only %s is free",
 			atLeast(s.Missing+reserve), atLeast(s.Missing), atLeast(reserve), atMost(s.Free))

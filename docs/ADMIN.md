@@ -117,8 +117,10 @@ Everything a page needs, in one call. Poll every 5 seconds.
 - Assignment `state`: `loaded`, `ready`, `downloading` (`detail`: progress), `failed`
   (`detail`: reason), `too_big_memory`, `too_big_disk` (`detail`: needed and available space),
   `pending`, `worker_offline`. A download starts only if it will leave 5 GB free on the
-  device, and stops if that drops under 2.5 GB. The hub checks first if `size_gb` is set; the
-  worker checks again with the sizes Ollama reports, and then `too_big_memory` has a `detail` too. A refused download starts again when there is enough space,
+  device, and stops if that drops under 2.5 GB. The worker checks with
+  the sizes Ollama reports, less what is already fetched, and then `too_big_memory` has a `detail`
+  too. For an older worker the hub checks, if `size_gb` is set. The worker skips the check while it
+  cannot tell which disk a user's own Ollama stores models on. A refused download starts again when there is enough space,
   when the worker restarts with other limits, or when the model is unassigned and assigned again.
   `worker_offline` covers every worker that isn't `online` (draining and never seen too), and
   a name in `hive.yaml` that no worker has. `detail` is `""` for the other states.

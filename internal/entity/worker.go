@@ -35,8 +35,9 @@ type Report struct {
 	// disk or memory. Pulling has the reason as a failure, which is what an older
 	// hub shows.
 	TooBig map[string]AssignmentState `json:"too_big,omitempty"`
-	// Fetched is how much of an unfinished download is on the disk already.
-	Fetched map[string]uint64 `json:"fetched,omitempty"`
+	// ChecksDisk says the worker compares downloads with its free disk itself. It
+	// knows what is already fetched, and the hub does not.
+	ChecksDisk bool `json:"checks_disk,omitempty"`
 }
 
 // MemoryWindow is how far back a worker averages its memory use.
@@ -72,6 +73,9 @@ type Assignment struct {
 	Name       string    `json:"name"`
 	Type       ModelType `json:"type"`
 	KeepLoaded bool      `json:"keep_loaded"`
+	// Since changes when the model is assigned anew. 0 if that was before the hub
+	// started, or the hub is an older one.
+	Since int64 `json:"since,omitempty"`
 }
 
 type CheckinReply struct {

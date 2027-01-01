@@ -3,14 +3,17 @@ package repository
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -25,15 +28,27 @@ type HostRepository interface {
 	// FreeDiskBytes is what is left on the disk that holds the models; known is
 	// false when it could not be read.
 	FreeDiskBytes() (n uint64, known bool)
+	// GuessesDisk says that the models may be on another disk than the one
+	// FreeDiskBytes reads.
+	GuessesDisk() bool
+	// LocateModels ends the guessing with a model's file, if this machine has it.
+	LocateModels(file string) bool
+	// PartialBytes is the space an unfinished download takes. part is the start of
+	// a file's digest, or "model" for a download of many files at once; then the
+	// finished ones are not counted. Finding the file ends the guessing too.
+	PartialBytes(part string) uint64
 	// Exposure says how Ollama on port can be reached from other machines, or "".
 	Exposure(ctx context.Context, port string) string
 }
 
-type HostRepositoryImpl struct{ modelsDir string }
+type HostRepositoryImpl struct {
+	modelsDir string
+	found     *atomic.Pointer[string] // the folder Ollama was seen to use
+}
 
 // NewHostRepository takes the folder models are stored in, or "" for Ollama's.
 func NewHostRepository(modelsDir string) *HostRepositoryImpl {
-	return &HostRepositoryImpl{modelsDir: modelsDir}
+	return &HostRepositoryImpl{modelsDir: modelsDir, found: &atomic.Pointer[string]{}}
 }
 
 func (HostRepositoryImpl) RAMBytes() uint64 {
@@ -120,22 +135,84 @@ func UsedFromMeminfo(info string) (uint64, bool) {
 	return (total - available) * 1024, true
 }
 
-func (r HostRepositoryImpl) FreeDiskBytes() (uint64, bool) {
-	dir := r.modelsDir
+// blobs is the folder of the model files. sure is false for Ollama's default one:
+// a user's own Ollama may have been told another, and its API does not say so.
+func (r HostRepositoryImpl) blobs() (dir string, sure bool) {
+	if found := r.found.Load(); found != nil {
+		return *found, true
+	}
+	dir = r.modelsDir
 	if dir == "" {
 		dir = os.Getenv("OLLAMA_MODELS")
 	}
-	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".ollama")
-		if _, err := os.Stat(dir); err != nil {
-			dir = home
-		}
+	if dir != "" {
+		return filepath.Join(dir, "blobs"), true
 	}
-	// Before the first download the folder may not exist yet.
-	for _, err := os.Stat(dir); err != nil && dir != filepath.Dir(dir); _, err = os.Stat(dir) {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".ollama", "models", "blobs"), false
+}
+
+// existing is dir or the nearest folder above it: before the first download it
+// may not exist yet. sure is false if dir exists but may not be looked at.
+func existing(dir string) (_ string, sure bool) {
+	sure = true
+	for {
+		_, err := os.Stat(dir)
+		if err == nil || dir == filepath.Dir(dir) {
+			return dir, sure
+		}
+		sure = sure && errors.Is(err, fs.ErrNotExist)
 		dir = filepath.Dir(dir)
 	}
+}
+
+func (r HostRepositoryImpl) GuessesDisk() bool {
+	dir, sure := r.blobs()
+	_, readable := existing(dir)
+	return !sure || !readable
+}
+
+func (r HostRepositoryImpl) LocateModels(file string) bool {
+	if !filepath.IsAbs(file) || !strings.HasPrefix(filepath.Base(file), "sha256-") {
+		return false
+	}
+	if _, err := os.Stat(file); err != nil {
+		return false // in a container, or not readable for this user
+	}
+	dir := filepath.Dir(file)
+	r.found.Store(&dir)
+	return true
+}
+
+var digestStart = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
+
+func (r HostRepositoryImpl) PartialBytes(part string) (n uint64) {
+	dir, _ := r.blobs()
+	pattern := "sha256-*.tmp"
+	if part != "model" {
+		if !digestStart.MatchString(part) {
+			return 0
+		}
+		pattern = "sha256-" + part + "*-partial"
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, pattern))
+	for _, file := range files {
+		// The file has its full size from the start; the blocks are what is used.
+		if st, err := os.Stat(file); err == nil {
+			if sys, ok := st.Sys().(*syscall.Stat_t); ok {
+				n += uint64(sys.Blocks) * 512
+			}
+			if part != "model" {
+				r.LocateModels(file)
+			}
+		}
+	}
+	return n
+}
+
+func (r HostRepositoryImpl) FreeDiskBytes() (uint64, bool) {
+	dir, _ := r.blobs()
+	dir, _ = existing(dir)
 	var st syscall.Statfs_t
 	if syscall.Statfs(dir, &st) != nil {
 		return 0, false
