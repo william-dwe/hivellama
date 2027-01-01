@@ -1,5 +1,5 @@
 import { Icon } from '../../shared/ui/icons'
-import { Command } from './Command'
+import { Command } from '../../shared/ui/Command'
 
 const CLONE = 'git clone https://github.com/william-dwe/hivellama && cd hivellama'
 
@@ -7,8 +7,8 @@ const CLONE = 'git clone https://github.com/william-dwe/hivellama && cd hivellam
 export function StartOnDevice() {
   return (
     <section className="card">
-      <div className="card-head"><h2 className="with-icon"><Icon name="key" />Or start on the device</h2></div>
-      <p className="muted">No need to add the worker here first. In a terminal on that device:</p>
+      <div className="card-head"><h2 className="with-icon"><Icon name="device" />Start inviting your device to the hive!</h2></div>
+      <p className="muted">In a terminal on the device you want to add:</p>
       <ol className="steps">
         <li>
           Clone the repository, if this is the first time:

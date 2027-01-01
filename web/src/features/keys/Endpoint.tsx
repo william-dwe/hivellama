@@ -4,6 +4,7 @@ import { ask } from '../../shared/ui/confirm'
 import { Dialog } from '../../shared/ui/Dialog'
 import { Icon } from '../../shared/ui/icons'
 import { Secret } from '../../shared/ui/Secret'
+import { StartOnDevice } from './StartOnDevice'
 
 const ACCESS: Record<Access, string> = { inference: 'Use models', viewer: 'Read overview' }
 
@@ -112,6 +113,8 @@ export function Endpoint({ run }: { run: (action: () => Promise<void>) => Promis
           </div>
         ))}
       </section>
+
+      <StartOnDevice />
 
       {adding && (
         <Dialog label="Create key" onClose={() => setAdding(false)}>

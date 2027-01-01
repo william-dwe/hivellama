@@ -19,7 +19,7 @@ import (
 type OllamaRepository interface {
 	Version(ctx context.Context) (string, error)
 	Installed(ctx context.Context) ([]entity.InstalledModel, error)
-	Loaded(ctx context.Context) ([]string, error)
+	Loaded(ctx context.Context) ([]entity.LoadedModel, error)
 	Pull(ctx context.Context, model string, progress func(status string, done, total uint64)) error
 	KeepLoaded(ctx context.Context, model string, t entity.ModelType) error
 	Show(ctx context.Context, model string) (entity.ModelDetails, error)
@@ -86,16 +86,10 @@ func (r *OllamaRepositoryImpl) Installed(ctx context.Context) ([]entity.Installe
 	return out.Models, err
 }
 
-func (r *OllamaRepositoryImpl) Loaded(ctx context.Context) ([]string, error) {
-	var out struct{ Models []struct{ Name string } }
-	if err := r.get(ctx, "/api/ps", &out); err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(out.Models))
-	for _, m := range out.Models {
-		names = append(names, m.Name)
-	}
-	return names, nil
+func (r *OllamaRepositoryImpl) Loaded(ctx context.Context) ([]entity.LoadedModel, error) {
+	var out struct{ Models []entity.LoadedModel }
+	err := r.get(ctx, "/api/ps", &out)
+	return out.Models, err
 }
 
 func (r *OllamaRepositoryImpl) Pull(ctx context.Context, model string, progress func(status string, done, total uint64)) error {

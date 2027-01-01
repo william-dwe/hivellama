@@ -47,6 +47,7 @@ func (closedHost) RAMBytes() uint64                               { return 48e9 
 func (closedHost) MemoryUsedBytes(context.Context) (uint64, bool) { return 0, false }
 func (closedHost) FreeDiskBytes() (uint64, bool)                  { return 100e9, true }
 func (closedHost) GuessesDisk() bool                              { return false }
+func (closedHost) UnifiedMemory() bool                            { return false }
 func (closedHost) LocateModels(string) bool                       { return true }
 func (closedHost) PartialBytes(string) uint64                     { return 0 }
 func (closedHost) Exposure(context.Context, string) string        { return "" }

@@ -29,6 +29,7 @@ const config = `models:
 `
 
 type fakeOllama struct {
+	ps        string // the entries of /api/ps
 	mu        sync.Mutex
 	name      string
 	installed []string
@@ -61,7 +62,7 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"models": m})
 	case "/api/ps":
-		io.WriteString(w, `{"models":[]}`)
+		io.WriteString(w, `{"models":[`+f.ps+`]}`)
 	case "/api/pull":
 		f.installed, f.pulled = append(f.installed, in.Model), append(f.pulled, in.Model)
 		io.WriteString(w, "{\"status\":\"success\"}\n")
@@ -97,6 +98,7 @@ type host struct {
 	exposure    string
 	diskUnknown bool
 	memoryUsed  uint64 // 0: cannot be read
+	unified     bool   // as on a Mac
 }
 
 func (host) RAMBytes() uint64 { return 48e9 }
@@ -106,6 +108,7 @@ func (h *host) FreeDiskBytes() (uint64, bool) {
 	}
 	return 100e9, true
 }
+func (h *host) UnifiedMemory() bool      { return h.unified }
 func (*host) GuessesDisk() bool          { return false }
 func (*host) LocateModels(string) bool   { return true }
 func (*host) PartialBytes(string) uint64 { return 0 }

@@ -12,6 +12,14 @@ type InstalledModel struct {
 	Size uint64 `json:"size"`
 }
 
+// LoadedModel is one entry of Ollama's /api/ps. Size is all the memory the
+// loaded model takes, SizeVRAM the part of it that is in the GPU's.
+type LoadedModel struct {
+	Name     string `json:"name"`
+	Size     uint64 `json:"size"`
+	SizeVRAM uint64 `json:"size_vram"`
+}
+
 // Report is what a worker sends at each check-in.
 type Report struct {
 	Name          string            `json:"name"`
@@ -52,6 +60,36 @@ const MemoryWindow = 5 * time.Minute
 type MemoryUse struct {
 	AveragePercent float64 `json:"average_percent"`
 	Seconds        int     `json:"seconds"`
+
+	// ModelsPercent is the part of AveragePercent that loaded models take. It is
+	// nil from an older worker, or one whose Ollama does not give the sizes.
+	ModelsPercent *float64 `json:"models_percent,omitempty"`
+}
+
+// InRAM is how much of the device's memory the loaded model takes. A graphics
+// card's memory is not part of it, unless the memory is unified.
+func (m LoadedModel) InRAM(unified bool) uint64 {
+	if unified {
+		return m.Size
+	}
+	return m.Size - min(m.Size, m.SizeVRAM)
+}
+
+// Checked is m without anything that cannot be true, or nil. The models are
+// never more than all that is in use.
+func (m *MemoryUse) Checked() *MemoryUse {
+	if !m.Valid() {
+		return nil
+	}
+	c := *m
+	if p := c.ModelsPercent; p != nil {
+		if *p < 0 {
+			c.ModelsPercent = nil
+		} else if *p > c.AveragePercent {
+			c.ModelsPercent = &c.AveragePercent
+		}
+	}
+	return &c
 }
 
 // Valid is false for values that cannot be true: a running device uses some memory.

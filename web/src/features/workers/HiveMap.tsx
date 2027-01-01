@@ -131,11 +131,7 @@ export function HiveMap({ workers, live }: Props) {
           <Control icon="fit" label="Fit the map" onClick={() => setMoved(null)} />
         </div>
       </div>
-      <p className="muted hint note">
-        {known
-          ? 'Requests running at the last refresh, every 5 seconds. Shorter ones may not show.'
-          : 'The hub has not answered lately, so running requests are not shown.'}
-      </p>
+      {!known && <p className="muted hint note">The hub has not answered lately, so running requests are not shown.</p>}
     </section>
   )
 }

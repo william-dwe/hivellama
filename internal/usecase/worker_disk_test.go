@@ -121,6 +121,7 @@ func (d *device) PartialBytes(part string) (n uint64) {
 	return n
 }
 
+func (*device) UnifiedMemory() bool                            { return false }
 func (*device) RAMBytes() uint64                               { return 48e9 }
 func (*device) MemoryUsedBytes(context.Context) (uint64, bool) { return 0, false }
 func (*device) Exposure(context.Context, string) string        { return "" }

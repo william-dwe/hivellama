@@ -1,5 +1,5 @@
 import type { Worker } from '../../shared/api/api'
-import { Command } from './Command'
+import { Command } from '../../shared/ui/Command'
 
 // A worker that starts out draining has sent only its name and address.
 export const hasReported = (w: Worker) => w.state !== 'never_seen' && !!(w.ollama_version || w.ram_bytes)
