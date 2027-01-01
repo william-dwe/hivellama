@@ -30,6 +30,13 @@ type Report struct {
 
 	// MemoryUse is nil from an older worker, or one that cannot read it.
 	MemoryUse *MemoryUse `json:"memory_use,omitempty"`
+
+	// TooBig names the models the worker refused to download, as too big for its
+	// disk or memory. Pulling has the reason as a failure, which is what an older
+	// hub shows.
+	TooBig map[string]AssignmentState `json:"too_big,omitempty"`
+	// Fetched is how much of an unfinished download is on the disk already.
+	Fetched map[string]uint64 `json:"fetched,omitempty"`
 }
 
 // MemoryWindow is how far back a worker averages its memory use.

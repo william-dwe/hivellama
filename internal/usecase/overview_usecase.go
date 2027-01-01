@@ -97,23 +97,23 @@ func state(w entity.Worker, now time.Time) entity.WorkerState {
 
 // assignment is how far an online worker has got with a model.
 func (u *HubUsecaseImpl) assignment(m entity.Model, w entity.Worker) (entity.AssignmentState, string) {
-	why := u.misfit(m, w)
+	why, words := u.misfit(m, w)
 	if _, installed := w.InstalledSize(m.Name); installed {
 		switch {
 		case why != fits:
-			return why, ""
+			return why, words
 		case w.HasLoaded(m.Name):
 			return entity.AssignmentLoaded, ""
 		}
 		return entity.AssignmentReady, ""
 	}
-	progress, failed := "", ""
+	progress, failed, refused := "", "", fits
 	for name, p := range w.Pulling {
 		if entity.CanonicalName(name) != entity.CanonicalName(m.Name) {
 			continue
 		}
 		if reason, ok := strings.CutPrefix(p, entity.PullFailed); ok {
-			failed = reason
+			failed, refused = reason, w.TooBig[name]
 		} else {
 			progress = p
 		}
@@ -122,8 +122,11 @@ func (u *HubUsecaseImpl) assignment(m entity.Model, w entity.Worker) (entity.Ass
 	// A running download takes disk space itself, so it outranks the disk check.
 	case progress != "":
 		return entity.AssignmentDownloading, progress
+	// The worker knows the real size, and what it has fetched of it.
+	case refused == entity.AssignmentTooBigDisk, refused == entity.AssignmentTooBigMemory:
+		return refused, failed
 	case why != fits:
-		return why, ""
+		return why, words
 	case failed != "":
 		return entity.AssignmentFailed, failed
 	}

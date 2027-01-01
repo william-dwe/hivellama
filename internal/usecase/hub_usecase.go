@@ -133,7 +133,7 @@ func (u *HubUsecaseImpl) Checkin(key string, r entity.Report) (entity.CheckinRep
 			continue
 		}
 		reply.Keep = append(reply.Keep, m.Name)
-		if u.misfit(m, w) == fits {
+		if why, _ := u.misfit(m, w); why == fits {
 			reply.Models = append(reply.Models, entity.Assignment{Name: m.Name, Type: m.Type, KeepLoaded: m.KeepLoaded})
 		}
 	}
@@ -142,22 +142,35 @@ func (u *HubUsecaseImpl) Checkin(key string, r entity.Report) (entity.CheckinRep
 
 const fits = entity.AssignmentState("")
 
-// misfit says why a model can't be assigned to a worker, or fits. The size comes
-// from the installed copy, else from size_gb; with neither there is no check.
-func (u *HubUsecaseImpl) misfit(m entity.Model, w entity.Worker) entity.AssignmentState {
+// misfit says why a model can't be assigned to a worker, or fits; for the disk
+// also in words. The size comes from the installed copy, else from size_gb; with
+// neither only the worker checks, once Ollama tells it the size.
+func (u *HubUsecaseImpl) misfit(m entity.Model, w entity.Worker) (entity.AssignmentState, string) {
 	size, installed := w.InstalledSize(m.Name)
 	if !installed {
 		size = uint64(m.SizeGB * 1e9)
 	}
 	switch {
 	case size == 0:
-		return fits
+		return fits, ""
 	case !entity.FitsMemory(size, w.RAMBytes) && w.RAMBytes > 0, !entity.FitsMemory(size, w.MaxMemoryBytes):
-		return entity.AssignmentTooBigMemory
-	case !installed && (size > w.FreeDiskBytes || w.MaxDiskBytes > 0 && w.UsedDisk()+size > w.MaxDiskBytes):
-		return entity.AssignmentTooBigDisk
+		return entity.AssignmentTooBigMemory, ""
+	case installed:
+		return fits, ""
+	case w.FreeDiskUnknown:
+		return entity.AssignmentTooBigDisk, "the worker could not read its free disk space"
 	}
-	return fits
+	fetched := uint64(0)
+	for name, n := range w.Fetched {
+		if entity.CanonicalName(name) == entity.CanonicalName(m.Name) {
+			fetched = n
+		}
+	}
+	if why := (entity.Space{Size: size, Missing: size - min(size, fetched), Used: w.UsedDisk(), Limit: w.MaxDiskBytes,
+		Free: w.FreeDiskBytes}).Problem(entity.DiskReserve); why != "" {
+		return entity.AssignmentTooBigDisk, why
+	}
+	return fits, ""
 }
 
 func (u *HubUsecaseImpl) worker(name string) (entity.Worker, bool) {

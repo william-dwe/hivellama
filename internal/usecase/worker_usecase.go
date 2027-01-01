@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -60,6 +61,8 @@ type WorkerUsecaseImpl struct {
 	mu      sync.Mutex
 	pulling map[string]string
 	failed  map[string]time.Time
+	refused map[string]refusal // not tried again until they fit
+	fetched map[string]uint64  // what unfinished downloads have on the disk
 	warmed  map[string]time.Time
 	busy    bool // one download at a time
 	pulls   sync.WaitGroup
@@ -75,7 +78,7 @@ func NewWorkerUsecase(c WorkerConfig) *WorkerUsecaseImpl {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &WorkerUsecaseImpl{WorkerConfig: c, pulling: map[string]string{}, failed: map[string]time.Time{}, warmed: map[string]time.Time{}, unused: map[string]time.Time{}}
+	return &WorkerUsecaseImpl{WorkerConfig: c, pulling: map[string]string{}, failed: map[string]time.Time{}, refused: map[string]refusal{}, fetched: map[string]uint64{}, warmed: map[string]time.Time{}, unused: map[string]time.Time{}}
 }
 
 func (u *WorkerUsecaseImpl) Auth(key string) error {
@@ -189,7 +192,52 @@ func (u *WorkerUsecaseImpl) report(ctx context.Context) (entity.Report, error) {
 	for k, v := range u.pulling {
 		r.Pulling[k] = v
 	}
+	r.TooBig, r.Fetched = map[string]entity.AssignmentState{}, maps.Clone(u.fetched)
+	used := entity.Worker{Report: r}.UsedDisk()
+	for model, no := range u.refused {
+		state, why := u.misfit(no, used, entity.DiskReserve)
+		if why == "" { // it fits now
+			delete(u.refused, model)
+			continue
+		}
+		r.TooBig[model], r.Pulling[model] = state, entity.PullFailed+why
+	}
 	return r, nil
+}
+
+// refusal is what was known of a model when its download was refused.
+type refusal struct{ size, missing uint64 }
+
+// misfit says why a download does not fit this worker, or "".
+func (u *WorkerUsecaseImpl) misfit(m refusal, used, reserve uint64) (entity.AssignmentState, string) {
+	if why := entity.MemoryProblem(m.size, u.Limits.MaxMemoryBytes); why != "" {
+		return entity.AssignmentTooBigMemory, why
+	}
+	free, known := u.Host.FreeDiskBytes()
+	return entity.AssignmentTooBigDisk, entity.Space{Size: m.size, Missing: m.missing, Used: used,
+		Limit: u.Limits.MaxDiskBytes, Free: free, FreeUnknown: !known}.Problem(reserve)
+}
+
+// forget drops what is known of downloads the hub no longer assigns, so that a
+// model that is assigned again gets a new try.
+func (u *WorkerUsecaseImpl) forget(reply entity.CheckinReply) {
+	assigned := map[string]bool{}
+	for _, name := range reply.Keep {
+		assigned[name] = true
+	}
+	for _, m := range reply.Models { // an older hub sends no Keep
+		assigned[m.Name] = true
+	}
+	gone := func(model string) bool { return !assigned[model] }
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for model := range u.refused {
+		if gone(model) {
+			delete(u.refused, model)
+			delete(u.failed, model)
+		}
+	}
+	maps.DeleteFunc(u.fetched, func(model string, _ uint64) bool { return gone(model) })
 }
 
 func (u *WorkerUsecaseImpl) Sync(ctx context.Context) error {
@@ -212,6 +260,7 @@ func (u *WorkerUsecaseImpl) Sync(ctx context.Context) error {
 		return err
 	}
 	u.prune(ctx, rep.Installed, reply.Keep)
+	u.forget(reply)
 	have := entity.Worker{Report: rep}
 	for _, m := range reply.Models {
 		size, ok := have.InstalledSize(m.Name)
@@ -266,13 +315,18 @@ func (u *WorkerUsecaseImpl) Drain(ctx context.Context) error {
 	return err
 }
 
-// startPull downloads one model, stopping as soon as its size shows it would
-// pass the disk or memory limit.
+// startPull downloads one model, stopping as soon as its size shows that it does
+// not fit the limits or the free disk. Ollama tells the size of a part when it
+// gets to that part: the weights come first, and most models have little else.
 func (u *WorkerUsecaseImpl) startPull(ctx context.Context, model string, used uint64) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	disk := u.Limits.MaxDiskBytes
-	if u.busy || time.Since(u.failed[model]) < pullRetry || disk > 0 && used >= disk {
+	if _, no := u.refused[model]; no || u.busy || u.Now().Sub(u.failed[model]) < pullRetry {
+		return
+	}
+	if _, why := u.misfit(refusal{}, used, entity.DiskReserve); why != "" { // no room for any model
+		slog.Warn("download refused", "model", model, "reason", why)
+		u.refused[model] = refusal{}
 		return
 	}
 	u.busy, u.pulling = true, map[string]string{model: "starting"}
@@ -281,38 +335,65 @@ func (u *WorkerUsecaseImpl) startPull(ctx context.Context, model string, used ui
 		progress := u.Console.Track("model " + model)
 		pullCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		var over atomic.Bool
+		why := ""
+		reserve := entity.DiskReserve
+		parts := map[string]refusal{} // by status, which names the part
 		err := u.Ollama.Pull(pullCtx, model, func(status string, done, total uint64) {
 			progress.Update(status, done, total)
-			if disk > 0 && used+total > disk || !entity.FitsMemory(total, u.Limits.MaxMemoryBytes) {
-				over.Store(true)
-				cancel()
-			}
-			if total > 0 {
-				status = fmt.Sprintf("%s %d%%", status, done*100/total)
+			if why != "" {
+				return
 			}
 			u.mu.Lock()
 			defer u.mu.Unlock()
+			if total > 0 {
+				// Ollama takes back the progress of a piece it tries again, but
+				// writes it to the same place: the disk space stays taken.
+				missing := total - min(done, total)
+				if p, seen := parts[status]; seen {
+					missing = min(missing, p.missing)
+				}
+				parts[status] = refusal{total, missing}
+				var all refusal
+				for _, p := range parts {
+					all.size, all.missing = all.size+p.size, all.missing+p.missing
+				}
+				u.fetched[model] = all.size - all.missing
+				if _, why = u.misfit(all, used, reserve); why != "" {
+					u.refused[model] = all
+					cancel()
+					return
+				}
+				// Once data arrives, other programs may take half of the reserve before
+				// the download is given up; else a log file could end one at 99%.
+				if missing > 0 {
+					reserve = entity.DiskReserve / 2
+				}
+				status = fmt.Sprintf("%s %d%%", status, done*100/total)
+			}
 			u.pulling[model] = status
 		})
 		progress.Stop()
-		if over.Load() {
-			err = errorlist.ErrOverLimit
-		}
 		u.mu.Lock()
 		defer u.mu.Unlock()
 		u.busy = false
+		if why != "" {
+			slog.Warn("download refused", "model", model, "reason", why)
+			u.failed[model] = u.Now() // free space that goes up and down must not start one each check-in
+			delete(u.pulling, model)
+			return
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				slog.Info("download stopped", "model", model)
 			} else {
 				slog.Error("download failed", "model", model, "error", err, "retry_in", pullRetry)
 			}
-			u.failed[model], u.pulling[model] = time.Now(), "failed: "+err.Error()
+			u.failed[model], u.pulling[model] = u.Now(), "failed: "+err.Error()
 			return
 		}
 		slog.Info("downloaded", "model", model)
 		delete(u.pulling, model)
+		delete(u.fetched, model)
 	})
 }
 
