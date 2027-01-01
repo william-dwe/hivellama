@@ -23,6 +23,8 @@ type OllamaRepository interface {
 	Pull(ctx context.Context, model string, progress func(status string, done, total uint64)) error
 	KeepLoaded(ctx context.Context, model string, t entity.ModelType) error
 	Show(ctx context.Context, model string) (entity.ModelDetails, error)
+	// ModelFile is where Ollama says it keeps a downloaded model, or "".
+	ModelFile(ctx context.Context, model string) (string, error)
 	// Delete unloads a model and removes it from disk.
 	Delete(ctx context.Context, model string) error
 }
@@ -157,6 +159,28 @@ func (r *OllamaRepositoryImpl) Delete(ctx context.Context, model string) error {
 		return err
 	}
 	return res.Body.Close()
+}
+
+func (r *OllamaRepositoryImpl) ModelFile(ctx context.Context, model string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	res, err := r.call(ctx, http.MethodPost, "/api/show", map[string]any{"model": model})
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	var out struct{ Modelfile string }
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(out.Modelfile, "\n") {
+		if file, ok := strings.CutPrefix(line, "FROM "); ok {
+			if file = strings.Trim(strings.TrimSpace(file), `"`); strings.HasPrefix(file, "/") {
+				return file, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 func (r *OllamaRepositoryImpl) Show(ctx context.Context, model string) (entity.ModelDetails, error) {

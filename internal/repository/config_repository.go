@@ -34,6 +34,9 @@ type ConfigRepository interface {
 	// DiffersFromSeed reports whether models differ from the seed file as it
 	// was last applied.
 	DiffersFromSeed(models []entity.Model) bool
+	// AssignedSince tells one assignment from a later one of the same model to
+	// the same worker. It is 0 for those that were there at the start.
+	AssignedSince(model, worker string) int64
 }
 
 type ConfigRepositoryImpl struct {
@@ -42,6 +45,7 @@ type ConfigRepositoryImpl struct {
 	mu      sync.Mutex
 	modTime time.Time
 	models  []entity.Model
+	since   map[[2]string]int64 // by model and worker
 
 	applied     string // fingerprint of the seed last applied
 	seedModTime time.Time
@@ -69,6 +73,34 @@ func NewConfigRepository(path, seed string) (*ConfigRepositoryImpl, error) {
 // appliedPath keeps the fingerprint, so that a restart is not taken as a change.
 func (r *ConfigRepositoryImpl) appliedPath() string {
 	return filepath.Join(filepath.Dir(r.path), "hive.yaml.applied")
+}
+
+func (r *ConfigRepositoryImpl) AssignedSince(model, worker string) int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.since[[2]string{model, worker}]
+}
+
+// set replaces the list and notes which assignments are new in it.
+func (r *ConfigRepositoryImpl) set(models []entity.Model, modTime time.Time) {
+	since := map[[2]string]int64{}
+	before := map[[2]string]bool{}
+	for _, m := range r.models {
+		for _, w := range m.Workers {
+			before[[2]string{m.Name, w}] = true
+		}
+	}
+	for _, m := range models {
+		for _, w := range m.Workers {
+			key := [2]string{m.Name, w}
+			if before[key] {
+				since[key] = r.since[key]
+			} else if r.models != nil {
+				since[key] = time.Now().UnixNano()
+			}
+		}
+	}
+	r.models, r.modTime, r.since = models, modTime, since
 }
 
 func (r *ConfigRepositoryImpl) Models() []entity.Model {
@@ -205,7 +237,7 @@ func (r *ConfigRepositoryImpl) reload() error {
 	if err != nil {
 		return err
 	}
-	r.models, r.modTime = models, st.ModTime()
+	r.set(models, st.ModTime())
 	return nil
 }
 
@@ -241,7 +273,7 @@ func (r *ConfigRepositoryImpl) Update(change func([]entity.Model) ([]entity.Mode
 	if err != nil {
 		return nil, err
 	}
-	r.models, r.modTime = parsed, st.ModTime()
+	r.set(parsed, st.ModTime())
 	return parsed, nil
 }
 

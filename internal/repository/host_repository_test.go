@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +12,77 @@ func TestFreeDiskIsMeasuredWhereTheModelsAre(t *testing.T) {
 	// The folder does not exist before the first download: its parent answers.
 	if n, known := NewHostRepository(filepath.Join(t.TempDir(), "not", "yet")).FreeDiskBytes(); !known || n == 0 {
 		t.Errorf("got %d, %v", n, known)
+	}
+}
+
+func TestModelsFolderIsGuessedUntilOllamaShowsIt(t *testing.T) {
+	home, big := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("OLLAMA_MODELS", "")
+	blobs := filepath.Join(big, "blobs")
+	file := filepath.Join(blobs, "sha256-"+strings.Repeat("ab", 32))
+	if err := errors.Join(os.Mkdir(blobs, 0o700), os.WriteFile(file, nil, 0o600), os.Mkdir(filepath.Join(home, ".ollama"), 0o700),
+		os.Symlink(big, filepath.Join(home, ".ollama", "models"))); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHostRepository("")
+	// Until then the free space is read where it always was.
+	if dir := h.measured(); dir != filepath.Join(home, ".ollama") || !h.GuessesDisk() {
+		t.Errorf("starts with %s, guess %v", dir, h.GuessesDisk())
+	}
+	for _, bad := range []string{"", "qwen", "/etc/hostname", file + "0"} {
+		if h.LocateModels(bad) || !h.GuessesDisk() {
+			t.Errorf("believed %q", bad)
+		}
+	}
+	if !h.LocateModels(file) || h.GuessesDisk() {
+		t.Error("still guessing")
+	}
+	if dir := h.measured(); dir != blobs {
+		t.Errorf("reads %s", dir)
+	}
+	if NewHostRepository(big).GuessesDisk() {
+		t.Error("guesses its own folder")
+	}
+	t.Setenv("OLLAMA_MODELS", big)
+	if NewHostRepository("").GuessesDisk() {
+		t.Error("guesses a folder it was told")
+	}
+}
+
+func TestPartialFileCountsWhatItReallyTakes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("OLLAMA_MODELS", "")
+	blobs := filepath.Join(home, ".ollama", "models", "blobs")
+	if err := os.MkdirAll(blobs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	digest := strings.Repeat("ab", 32)
+	for _, name := range []string{"sha256-" + digest + "-partial", "sha256-" + strings.Repeat("cd", 32) + ".tmp"} {
+		f, err := os.Create(filepath.Join(blobs, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, werr := f.Write(make([]byte, 1<<20))
+		if err := errors.Join(werr, f.Truncate(50<<20), f.Sync(), f.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := NewHostRepository("")
+	if n := h.PartialBytes("model"); n < 1<<20 || n > 2<<20 || !h.GuessesDisk() {
+		t.Errorf("many files: %d", n)
+	}
+	for _, part := range []string{"manifest", "*", "ffffffffffff"} {
+		if n := h.PartialBytes(part); n != 0 || !h.GuessesDisk() {
+			t.Errorf("%s: %d", part, n)
+		}
+	}
+	if n := h.PartialBytes(digest[:12]); n < 1<<20 || n > 2<<20 {
+		t.Errorf("one file: %d", n)
+	}
+	if h.GuessesDisk() {
+		t.Error("the download was seen, so the folder is known")
 	}
 }
 

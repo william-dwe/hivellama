@@ -105,6 +105,9 @@ func (h *host) FreeDiskBytes() (uint64, bool) {
 	}
 	return 100e9, true
 }
+func (*host) GuessesDisk() bool          { return false }
+func (*host) LocateModels(string) bool   { return true }
+func (*host) PartialBytes(string) uint64 { return 0 }
 func (h *host) MemoryUsedBytes(context.Context) (uint64, bool) {
 	return h.memoryUsed, h.memoryUsed > 0
 }
@@ -327,7 +330,7 @@ func TestWorkerEnforcesItsLimits(t *testing.T) {
 			io.WriteString(w, `{}`)
 		case "/api/tags":
 			io.WriteString(w, `{"models":[{"name":"small:latest","size":1000},{"name":"big:latest","size":9000}]}`)
-		case "/api/ps":
+		case "/api/ps", "/api/show":
 			io.WriteString(w, `{}`)
 		default:
 			blocked <- struct{}{}

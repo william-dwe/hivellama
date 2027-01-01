@@ -311,7 +311,7 @@ func TestOverviewStates(t *testing.T) {
 		return got
 	}
 	want := map[string]string{"qwen": "loaded|", "ready": "ready|", "pulling": "downloading|pulling 40%",
-		"broken": "failed|no such model", "waiting": "pending|", "nodisk": "too_big_disk|",
+		"broken": "failed|no such model", "waiting": "pending|", "nodisk": "too_big_disk|needs 20.0 GB, but only 10.0 GB is free",
 		"huge": "too_big_memory|", "embed": "pending|"}
 	got := states()
 	for name, state := range want {

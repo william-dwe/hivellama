@@ -181,9 +181,9 @@ remembered.
 - A Mac worker doesn't start by itself after a reboot.
 - The hub is one machine. If it is down, so is the endpoint.
 - You place the models yourself; the hub doesn't choose devices for you.
-- **Fill in a model's size, or its download can fill the disk.** Only then does the hub compare it
-  with the device's free space. Without a size, the worker checks just its own limits (`--max-disk`
-  and `--max-memory`), not the space that is really free.
+- **A worker refuses a download that would leave less than 5 GB free.** With your own Ollama
+  (`--ollama`), set `OLLAMA_MODELS` for the worker or fill in the model's size. Otherwise the worker
+  may not be able to check the free space, and the download can fill the disk.
 - No reranking.
 
 ## Development
