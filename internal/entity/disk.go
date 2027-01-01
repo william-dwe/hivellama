@@ -30,6 +30,8 @@ func (s Space) Problem(reserve uint64) string {
 			atLeast(s.Size), atMost(s.Limit-s.Used), atMost(s.Limit))
 	case !s.FreeUnknown && s.Size == 0 && reserve > s.Free:
 		return fmt.Sprintf("a download must leave %s free, but only %s is free", atLeast(reserve), atMost(s.Free))
+	case !s.FreeUnknown && reserve == 0 && s.Missing > s.Free:
+		return fmt.Sprintf("needs %s, but only %s is free", atLeast(s.Missing), atMost(s.Free))
 	case !s.FreeUnknown && s.Missing > 0 && s.Missing+reserve > s.Free:
 		return fmt.Sprintf("needs %s (%s to download and %s kept free), but only %s is free",
 			atLeast(s.Missing+reserve), atLeast(s.Missing), atLeast(reserve), atMost(s.Free))

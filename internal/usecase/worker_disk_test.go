@@ -35,7 +35,8 @@ type device struct {
 	mu        sync.Mutex
 	free      uint64
 	unknown   bool
-	guess     bool   // the free space may be another disk's
+	guess     bool // the free space may be another disk's
+	showFails int
 	models    string // the file /api/show gives for an installed model
 	lowest    uint64 // the least free space there ever was
 	layers    []layer
@@ -153,6 +154,11 @@ func (d *device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/show":
 		d.mu.Lock()
 		defer d.mu.Unlock()
+		if d.showFails > 0 {
+			d.showFails--
+			http.Error(w, "busy", http.StatusInternalServerError)
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]any{"modelfile": "# FROM qwen\nFROM " + d.models + "\nTEMPLATE x\n"})
 	case "/api/tags":
 		d.mu.Lock()
@@ -442,15 +448,43 @@ func TestHubRefusesASizedModelWhenTheDiskIsUnreadable(t *testing.T) {
 	d.wantPulls(0)
 }
 
-func TestFreeSpaceOfAnotherDiskRefusesNothing(t *testing.T) {
-	for _, models := range []string{"", sized} {
-		d := newDevice(t, 3e9, entity.Limits{}, layer{size: 2e9, have: 1e9})
-		if models != "" {
-			d.useHub(models)
+// The rule: while the worker does not know which disk holds the models, hub and
+// worker together do what they did before the worker checked its disk.
+func TestUnknownModelsFolderKeepsTheHubsCheck(t *testing.T) {
+	d := newDevice(t, 30e9, entity.Limits{}, layer{size: 40e9})
+	d.useHub(sized)
+	d.guess = true
+	for range 12 {
+		if r := d.sync(10 * time.Minute); r.ChecksDisk {
+			t.Fatal("claims to check a disk it does not know")
 		}
-		d.guess = true
-		d.sync(0)
-		d.wantInstalled(true)
+	}
+	d.wantPulls(0)
+
+	// It fits by the hub's check, and is no longer a guess once it is installed.
+	d = newDevice(t, 41e9, entity.Limits{}, layer{size: 40e9})
+	d.useHub(sized)
+	d.guess = true
+	d.sync(0)
+	d.wantInstalled(true)
+
+	// Without a size nobody checks. That is a known limit.
+	d = newDevice(t, 3e9, entity.Limits{}, layer{size: 2e9})
+	d.guess = true
+	d.sync(0)
+	d.wantInstalled(true)
+}
+
+func TestFolderIsAskedForAgainAfterAFailure(t *testing.T) {
+	d := newDevice(t, 30e9, entity.Limits{}, layer{size: 40e9})
+	d.assigned = nil
+	d.guess, d.models, d.showFails = true, "/big/blobs/sha256-abc", 3
+	d.installed = []entity.InstalledModel{{Name: "other", Size: 1e9}, {Name: "another", Size: 1e9}}
+	for range 4 {
+		d.sync(10 * time.Second)
+	}
+	if d.GuessesDisk() {
+		t.Error("never asked again")
 	}
 }
 

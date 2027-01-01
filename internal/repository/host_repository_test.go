@@ -26,8 +26,8 @@ func TestModelsFolderIsGuessedUntilOllamaShowsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := NewHostRepository("")
-	// The models folder itself, which may be a link to another disk.
-	if dir, _ := h.blobs(); dir != filepath.Join(home, ".ollama", "models", "blobs") || !h.GuessesDisk() {
+	// Until then the free space is read where it always was.
+	if dir := h.measured(); dir != filepath.Join(home, ".ollama") || !h.GuessesDisk() {
 		t.Errorf("starts with %s, guess %v", dir, h.GuessesDisk())
 	}
 	for _, bad := range []string{"", "qwen", "/etc/hostname", file + "0"} {
@@ -38,7 +38,7 @@ func TestModelsFolderIsGuessedUntilOllamaShowsIt(t *testing.T) {
 	if !h.LocateModels(file) || h.GuessesDisk() {
 		t.Error("still guessing")
 	}
-	if dir, _ := h.blobs(); dir != blobs {
+	if dir := h.measured(); dir != blobs {
 		t.Errorf("reads %s", dir)
 	}
 	if NewHostRepository(big).GuessesDisk() {

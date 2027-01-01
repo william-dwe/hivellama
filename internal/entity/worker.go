@@ -35,8 +35,9 @@ type Report struct {
 	// disk or memory. Pulling has the reason as a failure, which is what an older
 	// hub shows.
 	TooBig map[string]AssignmentState `json:"too_big,omitempty"`
-	// ChecksDisk says the worker compares downloads with its free disk itself. It
-	// knows what is already fetched, and the hub does not.
+	// ChecksDisk says the worker compares downloads with its free disk itself: it
+	// can read it, and knows that it is the one that holds the models. Then it also
+	// knows what is already fetched, which the hub does not.
 	ChecksDisk bool `json:"checks_disk,omitempty"`
 }
 

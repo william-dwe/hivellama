@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -49,11 +50,11 @@ func TestOverviewShowsWhyAWorkerRefusedADownload(t *testing.T) {
 func TestHubLeavesTheFreeDiskToAWorkerThatChecksIt(t *testing.T) {
 	r := newAdminRig(t)
 	r.addModel("sized", "6")
-	const older = "too_big_disk|needs 11.0 GB (6.0 GB to download and 5.0 GB kept free), but only 8.0 GB is free"
+	const older = "too_big_disk|needs 6.0 GB, but only 5.9 GB is free"
 	for extra, want := range map[string]string{
-		`"free_disk_bytes":8000000000}`:                                                                   older,
-		`"free_disk_bytes":11000000000}`:                                                                  "pending|",
-		`"free_disk_bytes":8000000000,"checks_disk":true}`:                                                "pending|", // part of it may be there
+		`"free_disk_bytes":5990000000}`:                                                                   older,
+		`"free_disk_bytes":6000000000}`:                                                                   "pending|",
+		`"free_disk_bytes":5990000000,"checks_disk":true}`:                                                "pending|", // part of it may be there
 		`"free_disk_bytes":0,"free_disk_unknown":true}`:                                                   "too_big_disk|the worker could not read its free disk space",
 		`"free_disk_bytes":99000000000,"checks_disk":true,"installed":[{"name":"x","size":45000000000}]}`: "too_big_disk|needs 6.0 GB, but only 5.0 GB is left of this worker's 50.0 GB for models",
 		`"free_disk_bytes":1,"installed":[{"name":"sized","size":1000}]}`:                                 "ready|", // routing does not look at the disk
@@ -61,6 +62,29 @@ func TestHubLeavesTheFreeDiskToAWorkerThatChecksIt(t *testing.T) {
 		r.checkin(device + "," + extra)
 		if got := r.assignment("sized"); got != want {
 			t.Errorf("%s: %q, want %q", extra, got, want)
+		}
+	}
+}
+
+// A worker that does not say it checks its disk, because it is an older one or
+// does not know the folder, gets exactly the check there was before: size_gb
+// against the free disk and the allowance, without a reserve.
+func TestHubChecksAsBeforeForAWorkerThatDoesNot(t *testing.T) {
+	r := newAdminRig(t)
+	r.addModel("sized", "6")
+	const size, limit = 6000000000, 50000000000 // the limit is in device
+	for _, free := range []uint64{0, 1, size - 1, size, size + 1, 2 * size} {
+		for _, used := range []uint64{0, limit - size, limit - size + 1, limit} {
+			for _, unknown := range []bool{false, true} {
+				if unknown && free > 0 { // a worker sends 0 with it
+					continue
+				}
+				r.checkin(fmt.Sprintf(`%s,"free_disk_bytes":%d,"free_disk_unknown":%v,"installed":[{"name":"x","size":%d}]}`, device, free, unknown, used))
+				refused := size > free || used+size > limit
+				if got := r.assignment("sized"); strings.HasPrefix(got, "too_big_disk|") != refused {
+					t.Errorf("free %d, used %d: %q, want refused %v", free, used, got, refused)
+				}
+			}
 		}
 	}
 }

@@ -210,11 +210,20 @@ func (r HostRepositoryImpl) PartialBytes(part string) (n uint64) {
 	return n
 }
 
-func (r HostRepositoryImpl) FreeDiskBytes() (uint64, bool) {
-	dir, _ := r.blobs()
+// measured is the folder whose disk FreeDiskBytes reads. For a guess it stays
+// Ollama's own folder, as the hub has always been told.
+func (r HostRepositoryImpl) measured() string {
+	dir, sure := r.blobs()
+	if !sure {
+		dir = filepath.Dir(filepath.Dir(dir))
+	}
 	dir, _ = existing(dir)
+	return dir
+}
+
+func (r HostRepositoryImpl) FreeDiskBytes() (uint64, bool) {
 	var st syscall.Statfs_t
-	if syscall.Statfs(dir, &st) != nil {
+	if syscall.Statfs(r.measured(), &st) != nil {
 		return 0, false
 	}
 	return uint64(st.Bavail) * uint64(st.Bsize), true

@@ -59,6 +59,7 @@ type WorkerUsecaseImpl struct {
 	memory  []memoryReading // only Sync uses it
 	located bool            // the disk of the models is known; only Sync uses it
 	asked   map[string]bool // which models were asked for it; likewise
+	again   bool            // one of them failed to answer; likewise
 
 	mu      sync.Mutex
 	pulling map[string]string
@@ -183,7 +184,7 @@ func (u *WorkerUsecaseImpl) report(ctx context.Context) (entity.Report, error) {
 	}
 	u.locate(ctx, r.Installed)
 	free, known := u.Host.FreeDiskBytes()
-	r.FreeDiskBytes, r.FreeDiskUnknown, r.ChecksDisk = free, !known, known
+	r.FreeDiskBytes, r.FreeDiskUnknown, r.ChecksDisk = free, !known, known && !u.Host.GuessesDisk()
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.sizes = map[string]uint64{}
@@ -202,7 +203,7 @@ func (u *WorkerUsecaseImpl) report(ctx context.Context) (entity.Report, error) {
 		case now.why != "":
 			no.misfit = now
 			u.refused[model] = no
-		case no.freeDisk && !known: // one failed reading does not make room
+		case no.freeDisk && !r.ChecksDisk: // one failed reading does not make room
 		default: // it fits now
 			delete(u.refused, model)
 			continue
@@ -213,7 +214,8 @@ func (u *WorkerUsecaseImpl) report(ctx context.Context) (entity.Report, error) {
 }
 
 // locate asks Ollama where a downloaded model is, to read the free space of the
-// right disk. One model each check-in, until one of them tells.
+// right disk. One model each check-in, until one of them tells. After a failed
+// answer all get another turn.
 func (u *WorkerUsecaseImpl) locate(ctx context.Context, installed []entity.InstalledModel) {
 	for _, m := range installed {
 		if u.located {
@@ -225,7 +227,12 @@ func (u *WorkerUsecaseImpl) locate(ctx context.Context, installed []entity.Insta
 		u.asked[m.Name] = true
 		file, err := u.Ollama.ModelFile(ctx, m.Name)
 		u.located = err == nil && u.Host.LocateModels(file)
+		u.again = u.again || err != nil
 		return
+	}
+	if u.again {
+		u.again = false
+		clear(u.asked)
 	}
 }
 

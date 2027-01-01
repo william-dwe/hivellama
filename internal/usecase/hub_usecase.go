@@ -145,7 +145,8 @@ const fits = entity.AssignmentState("")
 // misfit says why a model can't be assigned to a worker, or fits; for the disk
 // also in words. The size comes from the installed copy, else from size_gb; with
 // neither only the worker checks, once Ollama tells it the size. The free disk is
-// left to a worker that checks it: part of the model may be there already.
+// left to a worker that checks it: part of the model may be there already. For
+// any other, free space may be that of the wrong disk, so there is no reserve.
 func (u *HubUsecaseImpl) misfit(m entity.Model, w entity.Worker) (entity.AssignmentState, string) {
 	size, installed := w.InstalledSize(m.Name)
 	if !installed {
@@ -162,7 +163,7 @@ func (u *HubUsecaseImpl) misfit(m entity.Model, w entity.Worker) (entity.Assignm
 		return entity.AssignmentTooBigDisk, "the worker could not read its free disk space"
 	}
 	if why := (entity.Space{Size: size, Missing: size, Used: w.UsedDisk(), Limit: w.MaxDiskBytes,
-		Free: w.FreeDiskBytes, FreeUnknown: w.ChecksDisk}).Problem(entity.DiskReserve); why != "" {
+		Free: w.FreeDiskBytes, FreeUnknown: w.ChecksDisk}).Problem(0); why != "" {
 		return entity.AssignmentTooBigDisk, why
 	}
 	return fits, ""
