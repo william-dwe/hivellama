@@ -106,9 +106,16 @@ The worker and its Ollama run in Docker. Settings and the key are in `data/worke
 `data/ollama`.
 
 ```bash
-./hive worker up      # also rebuilds it, so this is the update after a `git pull`
+./hive worker up      # builds and starts it
 ./hive worker logs
 ./hive worker down
+```
+
+**Update** it after the hub was updated. This takes the newest code. For a release, use
+`git fetch --tags && git checkout v1.3.0` in place of the first two commands:
+
+```bash
+git checkout main && git pull && ./hive worker up
 ```
 
 These go before `./hive worker up`. They are not remembered, so give them each time:

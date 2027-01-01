@@ -48,6 +48,11 @@ export function UpdateWorkers({ hub, workers }: { hub: string; workers: Worker[]
           On Linux{commit ? '' : ', for the newest version'}:
           <Command text={`${commit ? `git fetch --tags && git checkout ${commit}` : 'git checkout main && git pull'} && ./hive worker up`}
             label="Copy the update command for Linux" />
+          <p className="muted">
+            If you started it with <code>HIVE_GPU=1</code>, put that before <code>./hive</code> again, or it runs
+            without the GPU. The same goes for <code>HIVE_OLLAMA_MEM</code> and <code>HIVE_PARALLEL</code>: none of
+            them is remembered.
+          </p>
         </li>
       </ul>
     </div>

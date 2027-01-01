@@ -25,10 +25,12 @@ If going back to the previous version would lose data, say so in the changelog.
 | `go build` in a clone | Go notes the tag and the commit by itself |
 
 A build of another commit says so, such as `1.3.0-5-gabc1234` (five commits after 1.3.0) or
-`dev-abc1234`. Changed files add `-modified`. A build that is told nothing says `dev`. The Mac worker
+`dev-abc1234`. Changed or new files add `-modified`. A build that is told nothing says `dev`. The Mac worker
 program is built together with the hub and has the same version.
 
-The dashboard shows the version under the name Hivellama, and `hive version` prints it.
+The dashboard shows the version of the hub and of each worker. The program prints its own with
+`version`: `bin/hive-worker version` on a Mac worker, `docker run --rm <image> version` for an image.
+`./hive` itself has no such command.
 
 ## Release
 
@@ -60,6 +62,9 @@ The dashboard shows the version under the name Hivellama, and `hive version` pri
    ```bash
    git fetch --tags && go run -buildvcs=true ./cmd/hive version   # 1.3.0
    ```
+
+   From 2.0.0 on, Go accepts the tag only once the module path in `go.mod` ends in `/v2`. Until then
+   this says `dev-<commit>`.
 
 ## Deploy
 

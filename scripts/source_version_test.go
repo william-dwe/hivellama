@@ -51,6 +51,16 @@ func TestSourceVersion(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "file"), []byte("2"), 0o600)
 	want(dir, `v1\.3\.0-modified`)
 	run(dir, "git", "checkout", "-q", "file")
+
+	// Docker copies a new file into the build too, whatever git is set to show.
+	extra := filepath.Join(dir, "extra.go")
+	os.WriteFile(extra, nil, 0o600)
+	want(dir, `v1\.3\.0-modified`)
+	run(dir, "git", "config", "status.showUntrackedFiles", "no")
+	want(dir, `v1\.3\.0-modified`)
+	os.WriteFile(filepath.Join(dir, ".git", "info", "exclude"), []byte("extra.go\n"), 0o600)
+	want(dir, `v1\.3\.0`) // ignored, as the settings and keys of a clone are
+	os.Remove(extra)
 	commit()
 	want(dir, `v1\.3\.0-1-g[0-9a-f]{7,}`)
 

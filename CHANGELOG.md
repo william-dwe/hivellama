@@ -41,8 +41,8 @@ The first release with a version tag. It holds everything since the start of the
 
 - The version now comes from the release. The dashboard shows it for the hub and each worker, and
   says how to update a worker that has another one.
-- `hive version` prints the version of the program, and `hive licenses` the licenses of everything in
-  it.
+- On a Mac worker, `bin/hive-worker version` prints the version of the program, and
+  `bin/hive-worker licenses` the licenses of everything in it.
 
 **How to update**
 
@@ -52,21 +52,22 @@ worker. Keys, models and settings stay. Old and new versions work together in th
 On the hub's machine, in the `hivellama` folder:
 
 ```bash
-git pull && ./hive hub up
+git checkout main && git pull && ./hive hub up
 ```
 
 On a Mac worker, press Ctrl+C in its terminal first. `./hive` keeps using the worker program it
 already has, so remove that to get the new one from the hub. In the `hivellama` folder:
 
 ```bash
-git pull
+git checkout main && git pull
 rm bin/hive-worker && ./hive worker up
 ```
 
-On a Linux worker, in the `hivellama` folder. Put `HIVE_GPU=1` before `./hive` again if you use it:
+On a Linux worker, in the `hivellama` folder. If you started it with `HIVE_GPU=1`, `HIVE_OLLAMA_MEM` or
+`HIVE_PARALLEL`, put them before `./hive` again. They are not remembered:
 
 ```bash
-git pull && ./hive worker up
+git checkout main && git pull && ./hive worker up
 ```
 
 If a worker uses your own Ollama (`--ollama`), tell it at each start where that Ollama keeps its
@@ -77,8 +78,8 @@ Ollama's usual folder:
 OLLAMA_MODELS=~/.ollama/models ./hive worker up
 ```
 
-`git pull` takes the newest code, which may be newer than this release. For exactly this release, use
-`git fetch --tags && git checkout v1.3.0` instead.
+These commands take the newest code, which may be newer than this release. For exactly this release,
+use `git fetch --tags && git checkout v1.3.0` in place of `git checkout main && git pull`.
 
 Workers from before this release show the version "unknown" until they are updated.
 
