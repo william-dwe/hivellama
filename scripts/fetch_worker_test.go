@@ -171,6 +171,14 @@ func TestFetchShowsProgress(t *testing.T) {
 	}
 }
 
+// steadyClock makes each turn of the progress display take one second by its own
+// clock, however late a busy machine runs it, so that what it says is exact. The
+// longer GIVE_UP, which curl keeps in real time, leaves room for late turns.
+// TestFetchSurvivesAPause covers the real clock.
+const steadyClock = `GIVE_UP=5
+unset SECONDS; SECONDS=0 # unset ends its special meaning
+sleep() { command sleep "$1"; SECONDS=$((SECONDS + $1)); }`
+
 func TestFetchFailsClearly(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -178,14 +186,14 @@ func TestFetchFailsClearly(t *testing.T) {
 		want  []string
 	}{
 		"dropped":  {func(w http.ResponseWriter, _ *http.Request) { half(w); panic(http.ErrAbortHandler) }, []string{"failed: curl"}},
-		"stalled":  {func(w http.ResponseWriter, r *http.Request) { half(w); <-r.Context().Done() }, []string{"no data for 1s, still trying (50%", "failed: no data for 2s"}},
-		"no reply": {func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, []string{"no data for 1s, still trying", "failed: no data for 2s"}},
+		"stalled":  {func(w http.ResponseWriter, r *http.Request) { half(w); <-r.Context().Done() }, []string{"no data for 1s, still trying (50%", "failed: no data for 5s"}},
+		"no reply": {func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, []string{"no data for 1s, still trying", "failed: no data for 5s"}},
 		"missing":  {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(404) }, []string{"failed: the hub answered HTTP 404"}},
 	} {
 		for _, width := range []int{0, 80} {
 			t.Run(name+" "+strconv.Itoa(width), func(t *testing.T) {
 				t.Parallel()
-				f := fetch(t, width, c.serve, nil)
+				f := fetchWith(t, steadyClock, width, c.serve, nil)
 				for _, want := range c.want {
 					if !strings.Contains(f.out, want) {
 						t.Errorf("no %q in %q", want, f.out)
