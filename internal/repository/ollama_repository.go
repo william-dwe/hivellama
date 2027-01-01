@@ -20,7 +20,7 @@ type OllamaRepository interface {
 	Version(ctx context.Context) (string, error)
 	Installed(ctx context.Context) ([]entity.InstalledModel, error)
 	Loaded(ctx context.Context) ([]string, error)
-	Pull(ctx context.Context, model string, progress func(status string, total uint64)) error
+	Pull(ctx context.Context, model string, progress func(status string, done, total uint64)) error
 	KeepLoaded(ctx context.Context, model string, t entity.ModelType) error
 	Show(ctx context.Context, model string) (entity.ModelDetails, error)
 	// Delete unloads a model and removes it from disk.
@@ -96,7 +96,7 @@ func (r *OllamaRepositoryImpl) Loaded(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
-func (r *OllamaRepositoryImpl) Pull(ctx context.Context, model string, progress func(string, uint64)) error {
+func (r *OllamaRepositoryImpl) Pull(ctx context.Context, model string, progress func(status string, done, total uint64)) error {
 	res, err := r.call(ctx, http.MethodPost, "/api/pull", map[string]any{"model": model})
 	if err != nil {
 		return err
@@ -116,11 +116,7 @@ func (r *OllamaRepositoryImpl) Pull(ctx context.Context, model string, progress 
 			return errors.New(line.Error)
 		}
 		last = line.Status
-		if line.Total > 0 {
-			progress(fmt.Sprintf("%s %d%%", line.Status, line.Completed*100/line.Total), line.Total)
-		} else {
-			progress(line.Status, 0)
-		}
+		progress(line.Status, line.Completed, line.Total)
 	}
 	if err := sc.Err(); err != nil {
 		return err

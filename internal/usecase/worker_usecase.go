@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -24,6 +26,9 @@ type WorkerUsecase interface {
 	// Sync checks in once and applies the reply.
 	Sync(ctx context.Context) error
 	Drain(ctx context.Context) error
+	// Wait returns when the download that Sync started has ended. End the
+	// context given to Sync first.
+	Wait()
 }
 
 type WorkerConfig struct {
@@ -38,7 +43,8 @@ type WorkerConfig struct {
 	Hub      repository.HubRepository
 	Host     repository.HostRepository
 	Upstream repository.UpstreamRepository
-	Now      func() time.Time // nil: the clock
+	Console  *repository.Console // where downloads show their progress
+	Now      func() time.Time    // nil: the clock
 }
 
 const (
@@ -56,12 +62,16 @@ type WorkerUsecaseImpl struct {
 	failed  map[string]time.Time
 	warmed  map[string]time.Time
 	busy    bool // one download at a time
+	pulls   sync.WaitGroup
 	sizes   map[string]uint64
 	unused  map[string]time.Time // when each model was first seen unassigned
 	active  int
 }
 
 func NewWorkerUsecase(c WorkerConfig) *WorkerUsecaseImpl {
+	if c.Console == nil {
+		c.Console = repository.NewConsole(io.Discard)
+	}
 	if c.Now == nil {
 		c.Now = time.Now
 	}
@@ -266,20 +276,26 @@ func (u *WorkerUsecaseImpl) startPull(ctx context.Context, model string, used ui
 		return
 	}
 	u.busy, u.pulling = true, map[string]string{model: "starting"}
-	go func() {
+	u.pulls.Go(func() {
 		slog.Info("downloading", "model", model)
-		ctx, cancel := context.WithCancel(ctx)
+		progress := u.Console.Track("model " + model)
+		pullCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var over atomic.Bool
-		err := u.Ollama.Pull(ctx, model, func(status string, total uint64) {
+		err := u.Ollama.Pull(pullCtx, model, func(status string, done, total uint64) {
+			progress.Update(status, done, total)
 			if disk > 0 && used+total > disk || !entity.FitsMemory(total, u.Limits.MaxMemoryBytes) {
 				over.Store(true)
 				cancel()
+			}
+			if total > 0 {
+				status = fmt.Sprintf("%s %d%%", status, done*100/total)
 			}
 			u.mu.Lock()
 			defer u.mu.Unlock()
 			u.pulling[model] = status
 		})
+		progress.Stop()
 		if over.Load() {
 			err = errorlist.ErrOverLimit
 		}
@@ -287,14 +303,20 @@ func (u *WorkerUsecaseImpl) startPull(ctx context.Context, model string, used ui
 		defer u.mu.Unlock()
 		u.busy = false
 		if err != nil {
-			slog.Error("download failed", "model", model, "error", err)
+			if ctx.Err() != nil {
+				slog.Info("download stopped", "model", model)
+			} else {
+				slog.Error("download failed", "model", model, "error", err, "retry_in", pullRetry)
+			}
 			u.failed[model], u.pulling[model] = time.Now(), "failed: "+err.Error()
 			return
 		}
 		slog.Info("downloaded", "model", model)
 		delete(u.pulling, model)
-	}()
+	})
 }
+
+func (u *WorkerUsecaseImpl) Wait() { u.pulls.Wait() }
 
 func (u *WorkerUsecaseImpl) warm(ctx context.Context, a entity.Assignment) {
 	u.mu.Lock()

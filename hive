@@ -25,10 +25,11 @@ worker_compose() {
 }
 
 . scripts/join_hive.sh
+. scripts/fetch_worker.sh
 
 # The hub address is private, so it lives in worker.env (ignored by git).
 mac_worker_up() {
-  local conf=worker.env bin=bin/hive-worker status
+  local conf=worker.env bin=bin/hive-worker
   local keyfile="${HIVE_HOME:-$HOME/.config/hivellama}/worker.key"
   HIVE_HUB=${HIVE_HUB:-} HIVE_NAME=${HIVE_NAME:-}
   # shellcheck disable=SC1090
@@ -41,13 +42,7 @@ mac_worker_up() {
   resolve_worker
   save_worker
   ensure_key "$keyfile"
-  if [ ! -x "$bin" ]; then
-    mkdir -p bin
-    status=$(printf 'user = "%s:%s"\n' "$HIVE_NAME" "$(cat "$keyfile")" |
-      curl -s -K - -o "$bin.tmp" -w '%{http_code}' "$HIVE_HUB/hive/download/darwin-arm64") || status=000
-    [ "$status" = 200 ] || { rm -f "$bin.tmp"; die "download from $HIVE_HUB failed (HTTP $status)"; }
-    chmod +x "$bin.tmp" && mv "$bin.tmp" "$bin"
-  fi
+  [ -x "$bin" ] || fetch_worker "$HIVE_HUB" "$HIVE_NAME" "$keyfile" "$bin" || exit
   exec "$bin" worker up --hub "$HIVE_HUB" --name "$HIVE_NAME" ${REST[@]+"${REST[@]}"}
 }
 
