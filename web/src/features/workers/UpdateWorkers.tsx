@@ -43,6 +43,12 @@ export function UpdateWorkers({ hub, workers }: { hub: string; workers: Worker[]
         <li>
           On a Mac, press Ctrl+C in the worker's terminal first:
           <Command text="rm bin/hive-worker && ./hive worker up" label="Copy the update command for a Mac" />
+          <p className="muted">
+            If it uses your own Ollama, put <code>OLLAMA_MODELS=~/.ollama/models</code> before <code>./hive</code> at
+            each start, with the folder where that Ollama keeps its models; this is the usual one. It is not
+            remembered. Without it, the worker may not be able to check the free space, and a download can fill the
+            disk.
+          </p>
         </li>
         <li>
           On Linux{commit ? '' : ', for the newest version'}:
