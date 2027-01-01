@@ -80,6 +80,25 @@ Without `--hub` and `--name`, `./hive worker up` asks for them once. The answers
 `worker.env`, which git ignores. On a Mac, edit that file to change them. On Linux, pass
 `--hub` or `--name` again: the worker's own saved settings come before `worker.env`.
 
+## An https address for the hub
+
+If a reverse proxy in your tailnet gives the hub an https address, a worker can use that as its hub URL:
+`./hive worker up --hub 'https://<hub>' --name my-mac`. Check-ins then depend on the proxy too. The hub
+still sends requests straight to the worker.
+
+- The name must have a Tailscale IPv4 address (`100.64.0.0/10`). The worker checks the address of every
+  connection it makes to the hub, also for `http`. It uses no proxy from the environment and follows no
+  redirect.
+- The certificate must be valid. No option skips that. On Linux the worker trusts the public
+  authorities in its Docker image, so a private one does not work there. A Mac uses its own list.
+- `./hive` checks the hub before it asks for a key or an approval, because a new key replaces the one in
+  use. Without a saved key it stops if the hub can't be used.
+- Update first. A hub from before v1.3.0 gives Macs a worker program that refuses `https`, and `./hive`
+  then says so. If `bin/hive-worker` itself is that old, `./hive` asks you to remove it.
+- Update the `hivellama` folder on the device too (`git pull`). An older `./hive` doesn't check: it gets
+  the device approved, which replaces the key, and then an older worker program stops with "hub URL must look like
+  http://<hub>:11600". A worker that still ran with the old key is then refused by the hub.
+
 ## Worker on a Mac
 
 - The key is saved in `~/.config/hivellama`.

@@ -75,7 +75,7 @@ fetch_worker() (
   # In the background, because bash runs a trap only between commands and during
   # wait. The key goes to curl on stdin so it does not show in the process list.
   printf 'user = "%s:%s"\n' "$2" "$(cat "$3")" |
-    curl -s -S -N -K - --connect-timeout "$GIVE_UP" --speed-limit 1 --speed-time "$GIVE_UP" \
+    curl "${HUB_CURL[@]}" -s -S -N -K - --connect-timeout "$GIVE_UP" --speed-limit 1 --speed-time "$GIVE_UP" \
       -D "$tmp/head" -o "$tmp/body" "$1/hive/download/darwin-arm64" 2>"$tmp/error" &
   curl=$!
   # Only draws: nothing here looks at how it ends.

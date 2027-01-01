@@ -6,6 +6,15 @@ NAME_RE='^[a-z0-9][a-z0-9-]{0,62}$'
 HUB_RE='^https?://[A-Za-z0-9._-]+(:[0-9]+)?$'
 KEY_RE='^[A-Za-z0-9_-]+$'
 
+TAILNET_RE='^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+$' # 100.64.0.0/10
+
+# The options of every request to the hub: no ~/.curlrc (only works as the first
+# option), IPv4, no proxy. No -L, so no redirect is followed, and never -k.
+CURL_BASE=(-q -4 --noproxy '*')
+# With the address that check_hub found. Until then curl refuses to run.
+HUB_CURL=(--hub-not-checked)
+HUB_IP= HUB_HEAD=
+
 say() { printf '%s\n' "$*" >&2; }
 
 default_name() {
@@ -33,7 +42,7 @@ resolve_worker() {
   HIVE_HUB=${HIVE_HUB%/}
   while ! [[ $HIVE_HUB =~ $HUB_RE ]]; do
     [ -z "$HIVE_HUB" ] || say "Not a hub address: $HIVE_HUB"
-    read -rp "Hub URL (http://<hub>:11600): " HIVE_HUB || die "need --hub http://<hub>:11600"
+    read -rp "Hub URL (http://<hub>:11600 or https://<hub>): " HIVE_HUB || die "need --hub <URL of the hub>"
     HIVE_HUB=${HIVE_HUB%/}
   done
   while ! [[ $HIVE_NAME =~ $NAME_RE ]]; do
@@ -46,11 +55,56 @@ resolve_worker() {
 
 save_worker() { printf 'HIVE_HUB=%q\nHIVE_NAME=%q\n' "$HIVE_HUB" "$HIVE_NAME" > worker.env; }
 
+# check_hub [<worker program>...]: a request without any secret. If a hub answers
+# at a Tailscale address, with a valid certificate for https, later requests go to
+# that same address, whatever its name says by then. The worker program, if given,
+# must be able to use the hub too. Returns 2 if that program is too old.
+check_hub() {
+  local out code ip
+  HUB_IP='' HUB_CURL=(--hub-not-checked)
+  out=$(curl "${CURL_BASE[@]}" -sS -m 5 -D - -o /dev/null -w '\n%{http_code} %{remote_ip}' \
+    "$HIVE_HUB/hive/download/darwin-arm64" 2>&1) || {
+    say "Cannot reach the hub at $HIVE_HUB: $(printf '%s\n' "$out" | sed -n 's/^curl: //p')"
+    return 1
+  }
+  code=${out##*$'\n'}
+  ip=${code#* } code=${code%% *}
+  [[ $ip =~ $TAILNET_RE ]] || { say "The hub must have a Tailscale address, and $HIVE_HUB is at $ip."; return 1; }
+  [ "$code" = 401 ] || { say "No hub answers at $HIVE_HUB (HTTP $code)."; return 1; }
+  HUB_HEAD=$out
+  if [ $# -gt 0 ]; then
+    out=$("$@" worker check --hub "$HIVE_HUB" 2>&1 </dev/null) || {
+      case $out in *usage:*) say "$1 is too old for the hub URL $HIVE_HUB."; return 2 ;; esac
+      say "The worker program cannot use the hub at $HIVE_HUB:"
+      say "$out"
+      return 1
+    }
+  fi
+  HUB_IP=$ip HUB_CURL=("${CURL_BASE[@]}" --connect-to "::$ip:")
+}
+
+# check_mac_hub <program>: check_hub for the program that a Mac has, or will get
+# from the hub. One from before https hub URLs is fine for http.
+check_mac_hub() {
+  local status=0
+  case $HIVE_HUB in https:*) ;; *) check_hub; return ;; esac
+  if [ -x "$1" ]; then
+    check_hub "$1" || status=$?
+    [ "$status" != 2 ] || say "Update the hub, then remove the program (rm $1) and start again. ./hive gets the hub's."
+    return "$status"
+  fi
+  check_hub || return
+  printf '%s\n' "$HUB_HEAD" | grep -qi '^x-hive-worker-https:' && return
+  HUB_IP='' HUB_CURL=(--hub-not-checked)
+  say "This hub's worker program is too old for an https hub URL. Update the hub, or use its http:// address."
+  return 2
+}
+
 # The status of a request that only checks the key: 401 means it is refused.
 # The key goes to curl on stdin so it does not show in the process list.
 key_status() {
   printf 'user = "%s:%s"\n' "$HIVE_NAME" "$1" |
-    curl -s -m 5 -I -K - -o /dev/null -w '%{http_code}' "$HIVE_HUB/hive/download/darwin-arm64" || true
+    curl "${HUB_CURL[@]}" -s -m 5 -I -K - -o /dev/null -w '%{http_code}' "$HIVE_HUB/hive/download/darwin-arm64" || true
 }
 
 json_field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
@@ -58,7 +112,7 @@ json_field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
 # post <path> <json>: prints the reply, then its status on a last line.
 post() {
   printf '%s' "$2" |
-    curl -s -m 10 -H 'Content-Type: application/json' -d @- -w '\n%{http_code}' "$HIVE_HUB$1"
+    curl "${HUB_CURL[@]}" -s -m 10 -H 'Content-Type: application/json' -d @- -w '\n%{http_code}' "$HIVE_HUB$1"
 }
 
 # Opens the page where there is a desktop to open it on. Nothing may stay
@@ -114,14 +168,17 @@ join_hub() {
   return 1
 }
 
-# ensure_key <file>: leaves in the file a key the hub accepts for HIVE_NAME.
+# ensure_key <file>: leaves in the file a key the hub accepts for HIVE_NAME. A hub
+# that did not pass check_hub is never asked for a key, as that replaces the one in
+# use: then a saved key stays as it is, and the worker itself keeps trying.
 ensure_key() {
   local file=$1 key
   if [ -s "$file" ]; then
-    [ "$(key_status "$(cat "$file")")" = 401 ] || return 0
+    [ -n "$HUB_IP" ] && [ "$(key_status "$(cat "$file")")" = 401 ] || return 0
     say "The saved key is not accepted for $HIVE_NAME."
     rm -f "$file"
   fi
+  [ -n "$HUB_IP" ] || die "no key, and the hub cannot be asked for one"
   while :; do
     key=
     read -rsp "Key for $HIVE_NAME (or press Enter to approve this device on the dashboard): " key || true

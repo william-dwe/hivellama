@@ -28,6 +28,9 @@ func NewHubHandler(u usecase.HubUsecase, usage usecase.UsageUsecase, dist string
 
 // Download hands the worker program to a device that knows its worker key.
 func (h *HubHandler) Download(w http.ResponseWriter, r *http.Request) {
+	// Said before the key is checked: ./hive asks before it joins over https,
+	// because the program of an older hub would then refuse that URL.
+	w.Header().Set("X-Hive-Worker-Https", "1")
 	name, key, _ := r.BasicAuth()
 	if err := h.hub.AuthWorker(name, key); err != nil {
 		w.Header().Set("WWW-Authenticate", `Basic realm="hivellama"`)

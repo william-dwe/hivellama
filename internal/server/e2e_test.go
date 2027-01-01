@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -166,7 +167,7 @@ func newRigWith(t *testing.T, config string, installed ...string) *rig {
 		h := &host{}
 		addr := []string{"100.64.0.1:11500", "100.64.0.2:11500"}[i]
 		w := usecase.NewWorkerUsecase(usecase.WorkerConfig{Name: name, Address: addr, Key: key, OllamaURL: os.URL,
-			Ollama: repository.NewOllamaRepository(os.URL), Hub: repository.NewHubRepository(r.hub.URL, key),
+			Ollama: repository.NewOllamaRepository(os.URL), Hub: repository.NewHubRepository(r.hub.URL, key, netip.Addr.IsLoopback),
 			Host: h, Upstream: repository.NewUpstreamRepository()})
 		ws := httptest.NewServer(WorkerRoutes(handler.NewWorkerHandler(w)))
 		t.Cleanup(ws.Close)
@@ -309,7 +310,15 @@ func TestURLChecks(t *testing.T) {
 			t.Errorf("accepted Ollama %s", bad)
 		}
 	}
-	for _, bad := range []string{"http://127.0.0.1:11600", "http://8.8.8.8:11600", "https://100.64.0.1:11600"} {
+	for _, good := range []string{"http://100.64.0.1:11600", "https://100.64.0.1:11600", "https://100.127.255.254"} {
+		if err := CheckHubURL(context.Background(), good); err != nil {
+			t.Errorf("refused hub %s: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"http://127.0.0.1:11600", "http://8.8.8.8:11600", "https://127.0.0.1", "https://8.8.8.8:11600",
+		"https://100.128.0.1", "https://192.168.1.2", "https://[::ffff:8.8.8.8]", "https://[2001:db8::1]", "https://[fd7a:115c:a1e0::1]",
+		"https://100.64.0.1@8.8.8.8", "https://me:pw@100.64.0.1", "https://100.64.0.1/hub", "https://100.64.0.1?a=b", "https://100.64.0.1#a",
+		"ftp://100.64.0.1", "100.64.0.1:11600", "https://", ""} {
 		if CheckHubURL(context.Background(), bad) == nil {
 			t.Errorf("accepted hub %s", bad)
 		}
@@ -341,7 +350,7 @@ func TestWorkerEnforcesItsLimits(t *testing.T) {
 	key, _ := r.admin.AddWorker("gamma")
 	w := usecase.NewWorkerUsecase(usecase.WorkerConfig{Name: "gamma", Address: "100.64.0.3:11500", Key: key, OllamaURL: ollama.URL,
 		Limits: entity.Limits{MaxMemoryBytes: 5000, MaxParallel: 1},
-		Ollama: repository.NewOllamaRepository(ollama.URL), Hub: repository.NewHubRepository(r.hub.URL, key),
+		Ollama: repository.NewOllamaRepository(ollama.URL), Hub: repository.NewHubRepository(r.hub.URL, key, netip.Addr.IsLoopback),
 		Host: &host{}, Upstream: repository.NewUpstreamRepository()})
 	if err := w.Sync(context.Background()); err != nil {
 		t.Fatal(err)

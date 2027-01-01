@@ -243,15 +243,13 @@ worker_setup() {
   saved=$HIVE_NAME
 
   while :; do
-    ask "Hub URL" '^https?://[^ /]+(:[0-9]+)?/?$' "$HIVE_HUB"
+    ask "Hub URL" "${HUB_RE%?}/?$" "$HIVE_HUB"
     HIVE_HUB=${ANSWER%/}
-    [ "$(http_code "$HIVE_HUB")" = 401 ] && { ok "the hub answers"; break; }
-    bad "no hub answers there. Is it running, and is this device on the same tailnet?"
+    if [ "$os" = Darwin ]; then check_mac_hub bin/hive-worker; else check_hub; fi && { ok "the hub answers"; break; }
+    bad "this hub can't be used. Is it running, and is this device on the same tailnet?"
     yes_no "Try another address?" || return
   done
-  case $HIVE_HUB in
-    *"//$TSIP:"*) bad "Known limit: a worker on the hub's own machine may not be reachable by the hub." ;;
-  esac
+  [ "$HUB_IP" != "$TSIP" ] || bad "Known limit: a worker on the hub's own machine may not be reachable by the hub."
   ask "Worker name (lowercase letters, digits, dashes)" "$NAME_RE" "${HIVE_NAME:-$(default_name)}"
   HIVE_NAME=$ANSWER
 
