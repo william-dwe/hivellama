@@ -19,6 +19,7 @@ RUN test -f internal/handler/dashboard/dist/app.js && go vet ./... && go build -
 FROM scratch
 COPY --from=build /out/hive /hive
 COPY --from=build /out/dist /dist
+COPY LICENSE THIRD_PARTY_NOTICES.md /
 ENV HIVE_DIST=/dist HOME=/tmp
 ENTRYPOINT ["/hive"]
 CMD ["hub", "serve"]
