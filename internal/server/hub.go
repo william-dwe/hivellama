@@ -20,6 +20,8 @@ type HubOptions struct {
 	ConfigPath, KeysPath, Listen, DistDir string
 	// InContainer allows a wildcard address: Docker publishes it on the tailnet only.
 	InContainer bool
+	// TrustedProxies is HIVE_TRUSTED_PROXIES: see entity.ParseProxies.
+	TrustedProxies string
 }
 
 func NewAdmin(keysPath string) usecase.CredentialUsecase {
@@ -27,6 +29,10 @@ func NewAdmin(keysPath string) usecase.CredentialUsecase {
 }
 
 func RunHub(ctx context.Context, o HubOptions) error {
+	proxies, err := entity.ParseProxies(o.TrustedProxies)
+	if err != nil {
+		return fmt.Errorf("HIVE_TRUSTED_PROXIES: %w", err)
+	}
 	listen := o.Listen
 	if listen == "" {
 		ip, err := repository.TailnetAddress()
@@ -80,5 +86,5 @@ func RunHub(ctx context.Context, o HubOptions) error {
 		return err
 	}
 	slog.Info("hub listening", "address", listen, "models", path)
-	return serve(ctx, l, HubRoutes(handler.NewHubHandler(hub, usage, o.DistDir), handler.NewAdminHandler(hub, dashboard, usage, join)))
+	return serve(ctx, l, HubRoutes(handler.NewHubHandler(hub, usage, o.DistDir), handler.NewAdminHandler(hub, dashboard, usage, join, proxies...)))
 }

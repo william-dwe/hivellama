@@ -70,6 +70,7 @@ func run(ctx context.Context, args []string) error {
 		return server.RunHub(ctx, server.HubOptions{
 			ConfigPath: env("HIVE_CONFIG", "config/hive.yaml"), KeysPath: keys,
 			Listen: os.Getenv("HIVE_LISTEN"), DistDir: env("HIVE_DIST", "dist"), InContainer: os.Getenv("HIVE_CONTAINER") == "1",
+			TrustedProxies: os.Getenv("HIVE_TRUSTED_PROXIES"),
 		})
 	case "hub add-worker", "hub remove-worker":
 		if len(args) != 3 {

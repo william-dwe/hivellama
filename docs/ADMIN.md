@@ -61,7 +61,8 @@ Errors use the hub's existing shape, plus a stable `code`:
 Ten wrong keys from one IP address within a minute block that address from the whole admin API,
 right key included, until the minute ends (`Retry-After: 60`). A request without a key doesn't
 count. A client or worker key is a wrong key here. Inference and check-ins are not affected. Behind a
-reverse proxy, everyone who comes through it has the proxy's address and shares this limit.
+reverse proxy, everyone who comes through it has the proxy's address and shares this limit, unless
+the hub [trusts the proxy](SETUP.md#trusting-the-proxy).
 
 ### GET /overview
 
@@ -320,4 +321,4 @@ The **code** names a request and collects nothing. The **token** collects the ke
 the device. A request lasts 10 minutes and is lost when the hub restarts. Each address may ask
 5 times a minute, and 20 requests may wait at once. The key is made when it is collected, so an
 existing worker of that name keeps its key until then. Devices behind a reverse proxy count as one
-address.
+address, unless the hub [trusts the proxy](SETUP.md#trusting-the-proxy).

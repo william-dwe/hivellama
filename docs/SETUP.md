@@ -100,15 +100,49 @@ still sends requests straight to the worker.
   then, and it may trust an authority that the worker program does not, for example through
   `CURL_CA_BUNDLE`. The device is then approved, its old key stops working, and the worker can't check in.
   With a certificate from a public authority this is unlikely.
-- Behind the proxy, the hub sees the proxy's address for every device. "Asked from" on the approval page
-  shows that address, so compare the code and the name. The limits on requests to join and on wrong
-  keys and passwords are shared by everyone who comes through the proxy. Two devices that ask to join
-  under the same name replace each other's request.
+- Behind the proxy, the hub sees the proxy's address for every device, unless you
+  [tell it to trust the proxy](#trusting-the-proxy). "Asked from" on the approval page shows that
+  address, so compare the code and the name. The limits on requests to join and on wrong keys and
+  passwords are shared by everyone who comes through the proxy. Two devices that ask to join under the
+  same name replace each other's request.
 - Update first. A hub from before v1.3.0 gives Macs a worker program that refuses `https`, and `./hive`
   then says so. If `bin/hive-worker` itself is that old, `./hive` asks you to remove it.
 - Update the `hivellama` folder on the device too (`git pull`). An older `./hive` doesn't check: it gets
   the device approved, which replaces the key, and then an older worker program stops with "hub URL must look like
   http://<hub>:11600". A worker that still ran with the old key is then refused by the hub.
+
+### Trusting the proxy
+
+Set `HIVE_TRUSTED_PROXIES` on the hub to the address of the proxy. The hub then counts the limits on
+requests to join, sign-ins and wrong keys for each client's own address, and shows that address as
+"Asked from". It is unset by default, and then `X-Forwarded-For` is ignored.
+
+```bash
+HIVE_TRUSTED_PROXIES=192.0.2.10 ./hive hub up
+```
+
+It is not remembered: give it every time, or put `HIVE_TRUSTED_PROXIES=192.0.2.10` in a `.env` file in
+the `hivellama` folder, which git ignores. The value is IP addresses or CIDR ranges, separated by
+commas. The hub does not start if one of them is invalid.
+
+- **The proxy must append the client's address to `X-Forwarded-For`, or overwrite the header with
+  it.** A proxy that passes the header on unchanged lets every client choose its own address, and so
+  escape the limits.
+- **List only the proxy's own address.** Whoever connects from a listed address is believed. Do not
+  list a range that clients are in, such as your whole tailnet. A proxy on the hub's own machine
+  shares its address with every other program there.
+- List the address the hub sees, which with Docker or a proxy on the same machine may not be the one
+  you expect. Before you set it, sign in through the proxy: `./hive hub logs` shows
+  `signed in to the dashboard from=<address>`. If clients that skip the proxy get that same address,
+  do not list it.
+- With several proxies in a row, list each of them. The hub takes the rightmost address in the header
+  that is not listed.
+- A request with no readable address there counts as the proxy's.
+- Only those limits and "Asked from" change, and the log lines about sign-ins, wrong keys and requests
+  to join. Other log lines still show the proxy, and the hub reaches workers as before.
+- The limits are for each address and there is no total one. A proxy open to many addresses allows
+  that many times more guesses, and the hub's memory grows with the number of addresses until it
+  restarts.
 
 ## Worker on a Mac
 

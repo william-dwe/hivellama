@@ -11,6 +11,7 @@ services:
       HIVE_LISTEN: ":11600"
       HIVE_CONFIG: /etc/hive/hive.yaml
       HIVE_KEYS: /var/lib/hive/keys.json
+      HIVE_TRUSTED_PROXIES: "${HIVE_TRUSTED_PROXIES:-}" # empty: X-Forwarded-For is ignored
     ports:
       # Tailscale address only: Docker-published ports bypass UFW.
       - "${HIVE_BIND:?run through ./hive}:11600:11600"

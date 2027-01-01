@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -24,10 +25,11 @@ type AdminHandler struct {
 	dashboard usecase.DashboardUsecase
 	usage     usecase.UsageUsecase
 	join      usecase.JoinHiveUsecase
+	proxies   []netip.Prefix // trusted reverse proxies
 }
 
-func NewAdminHandler(h usecase.HubUsecase, m usecase.DashboardUsecase, u usecase.UsageUsecase, j usecase.JoinHiveUsecase) *AdminHandler {
-	return &AdminHandler{hub: h, dashboard: m, usage: u, join: j}
+func NewAdminHandler(h usecase.HubUsecase, m usecase.DashboardUsecase, u usecase.UsageUsecase, j usecase.JoinHiveUsecase, trusted ...netip.Prefix) *AdminHandler {
+	return &AdminHandler{hub: h, dashboard: m, usage: u, join: j, proxies: trusted}
 }
 
 // The page is built from web/ into dashboard/dist. A build without it still
@@ -61,6 +63,12 @@ func source(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// client is the address that the limits on sign-ins, keys and join requests
+// count, and that an approval shows. It is for nothing that connects back.
+func (h *AdminHandler) client(r *http.Request) string {
+	return entity.ClientAddress(source(r), r.Header.Values("X-Forwarded-For"), h.proxies)
 }
 
 var apiErrors = []struct {
@@ -129,7 +137,7 @@ func (h *AdminHandler) guard(check func(key, source string) error, next http.Han
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store") // replies can carry keys
 		if bearer(r) != "" || h.session(r) == "" {
-			if err := check(bearer(r), source(r)); err != nil {
+			if err := check(bearer(r), h.client(r)); err != nil {
 				writeAPIError(w, err)
 				return
 			}
@@ -448,7 +456,7 @@ func (h *AdminHandler) RequestJoin(w http.ResponseWriter, r *http.Request) {
 	if !joinRequest(w, r, &in) {
 		return
 	}
-	j, token, err := h.join.Request(in.Name, source(r))
+	j, token, err := h.join.Request(in.Name, h.client(r))
 	if err != nil {
 		writeAPIError(w, err)
 		return
