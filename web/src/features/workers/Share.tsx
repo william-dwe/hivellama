@@ -32,7 +32,7 @@ export function Legend() {
       <span><i className="other-part" />other apps</span>
       <span><i className="free-part" />free</span>
       <span><i className="no-room-part" />no room on the device</span>
-      <span><i className="mark inline" />largest model it accepts</span>
+      <span><i className="mark inline" />memory limit per model</span>
     </div>
   )
 }
@@ -42,7 +42,7 @@ export function Memory({ w }: { w: Worker }) {
   const total = w.ram_bytes
   const use = w.memory_use
   const online = w.state === 'online'
-  const accepts = limit ? `models up to ${size(limit)}` : limit === 0 ? 'no model size limit' : 'model limit not reported'
+  const accepts = limit ? `up to ${size(limit)} per model` : limit === 0 ? 'no limit per model' : 'model limit not reported'
 
   const used = use ? Math.min(100, use.average_percent) : 0
   const models = use?.models_percent === undefined ? undefined : Math.min(used, Math.max(0, use.models_percent))
@@ -59,7 +59,7 @@ export function Memory({ w }: { w: Worker }) {
   const window = minutes >= 5 ? '5 min' : minutes ? `${minutes} min so far` : 'under 1 min so far'
   const about = [
     use ? `${shown} ${total ? `of ${size(total)} ` : ''}in use, ${parts}, average of ${window}` : parts,
-    limit ? `largest model it accepts: ${size(limit)}` : accepts,
+    limit ? `memory limit: ${accepts}` : accepts,
     online ? '' : 'as last reported',
   ].filter(Boolean).join('. ')
 
