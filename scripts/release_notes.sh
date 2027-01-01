@@ -12,4 +12,11 @@ if [[ ! $heading =~ ^"## $1 - "[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
   echo "not final: the heading must be \"## $1 - <year-month-day>\", and is \"$heading\"" >&2
   exit 1
 fi
-printf '%s\n' "${notes#*$'\n\n'}"
+# GitHub shows each line of a release on its own, so wrapped ones are joined again.
+printf '%s\n' "${notes#*$'\n\n'}" | awk '
+  function flush() { if (text != "") print text; text = "" }
+  /^```/ { flush(); code = !code; print; next }
+  code || $0 == "" { flush(); print; next }
+  /^(- |#)/ { flush() }
+  { sub(/^ +/, ""); text = text (text == "" ? "" : " ") $0 }
+  END { flush() }'

@@ -2,7 +2,7 @@
 
 A release is a tag on `main`, such as `v1.3.0`, with a GitHub release whose text comes from
 [CHANGELOG.md](../CHANGELOG.md). There are no version branches. Releases are made by hand, after
-William's OK.
+the maintainer's OK.
 
 **A published tag is never moved or deleted.** If a release is wrong, fix it in the next one.
 
@@ -34,9 +34,8 @@ The dashboard shows the version of the hub and of each worker. The program print
 
 ## Release
 
-1. In a pull request, finish the version's text in `CHANGELOG.md`: replace "(not released yet)" in its
-   heading with the date, as in `## v1.3.0 - 2027-01-31`. Every change it
-   names must be on `main`.
+1. In a pull request, finish the version's text in `CHANGELOG.md`, with the date of the release in
+   its heading, as in `## v1.3.0 - 2027-01-31`. Every change it names must be on `main`.
 2. Merge it, then check that exact commit:
 
    ```bash
@@ -45,13 +44,14 @@ The dashboard shows the version of the hub and of each worker. The program print
    go vet ./... && go test -race ./...
    ```
 
-3. Write the text to a file and read it. This fails while the text is not final:
+3. Write the text to a file and read it. This fails while the heading has no date, and joins wrapped
+   lines, which GitHub would show as separate lines:
 
    ```bash
    scripts/release_notes.sh v1.3.0 > /tmp/notes.md && cat /tmp/notes.md
    ```
 
-4. After William's OK, publish. This also makes the tag:
+4. After the maintainer's OK, publish. This also makes the tag:
 
    ```bash
    gh release create v1.3.0 --target "$(git rev-parse HEAD)" --title v1.3.0 --notes-file /tmp/notes.md

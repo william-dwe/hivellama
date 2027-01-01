@@ -4,14 +4,15 @@ What changed for people who use Hivellama, newest first. The text of each versio
 of its [GitHub release](https://github.com/william-dwe/hivellama/releases).
 [docs/RELEASING.md](docs/RELEASING.md) says how versions are numbered and released.
 
-## v1.3.0 (not released yet)
+## v1.3.0 - 2027-01-01
 
-The first release with a version tag. It holds everything since the start of the project.
+The first release with a version tag. It holds everything since the start of the project. New here?
+Start with the [quick start](https://github.com/william-dwe/hivellama#quick-start).
 
 **One endpoint for your devices**
 
 - One OpenAI-compatible URL for chat and embeddings, streaming included, in front of the models on
-  your own Macs and Linux machines. Ollama's `/v1/systemone`, for decision models, works too.
+  your own Apple Silicon Macs and Linux machines. Ollama's `/v1/systemone`, for decision models, works too.
 - If a worker can't be reached or returns an error, the hub tries the next one that has the model.
 - Each model can have its own routing: a fixed order of workers, or taking turns.
 - Combos give several chat models one name. The vision adapter sends chat requests with images to a
@@ -35,11 +36,12 @@ The first release with a version tag. It holds everything since the start of the
 - Downloads show their progress, say when no data arrives, and stop with a clear error.
 - A worker refuses a download that would leave less than 5 GB free on the device, and stops a running
   one if less than 2.5 GB would stay free. The dashboard shows what the model needs and what there
-  is. The worker tries again when there is enough space.
+  is. The worker tries again when there is enough space. With your own Ollama, the worker may need to
+  be told where the models are: see "How to update".
 
 **Versions**
 
-- The version now comes from the release. The dashboard shows it for the hub and each worker, and
+- Hivellama now has release versions. The dashboard shows the version of the hub and each worker, and
   says how to update a worker that has another one.
 - On a Mac worker, `bin/hive-worker version` prints the version of the program, and
   `bin/hive-worker licenses` the licenses of everything in it.
@@ -48,6 +50,9 @@ The first release with a version tag. It holds everything since the start of the
 
 Back up `data/hub` first. It holds the keys and the hub's model list. Update the hub, then each
 worker. Keys, models and settings stay. Old and new versions work together in the meantime.
+
+The commands below take the newest code, which may be newer than this release. For exactly this
+release, use `git fetch --tags && git checkout v1.3.0` in place of `git checkout main && git pull`.
 
 On the hub's machine, in the `hivellama` folder:
 
@@ -63,23 +68,20 @@ git checkout main && git pull
 rm bin/hive-worker && ./hive worker up
 ```
 
-On a Linux worker, in the `hivellama` folder. If you started it with `HIVE_GPU=1`, `HIVE_OLLAMA_MEM` or
-`HIVE_PARALLEL`, put them before `./hive` again. They are not remembered:
+On a Linux worker, run this in the `hivellama` folder. If you started the worker with `HIVE_GPU=1`,
+`HIVE_OLLAMA_MEM` or `HIVE_PARALLEL`, put them before `./hive` again, because they are not remembered:
 
 ```bash
 git checkout main && git pull && ./hive worker up
 ```
 
-If a worker uses your own Ollama (`--ollama`), tell it at each start where that Ollama keeps its
+If a Mac worker uses your own Ollama (`--ollama`), tell it at each start where that Ollama keeps its
 models. Otherwise it may not be able to check the free space, and a download can fill the disk. For
 Ollama's usual folder:
 
 ```bash
 OLLAMA_MODELS=~/.ollama/models ./hive worker up
 ```
-
-These commands take the newest code, which may be newer than this release. For exactly this release,
-use `git fetch --tags && git checkout v1.3.0` in place of `git checkout main && git pull`.
 
 Workers from before this release show the version "unknown" until they are updated.
 
