@@ -61,15 +61,12 @@ func (u *JoinHiveUsecaseImpl) Request(name, source string) (entity.PendingWorker
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	f := u.asked[source]
-	if u.now().Sub(f.since) >= failureWindow {
-		f = failures{since: u.now()}
-	}
+	slot, f := window(u.asked, source, u.now())
 	if f.count >= maxJoinsAsked {
 		return entity.PendingWorker{}, "", errorlist.ErrTooManyAttempts
 	}
 	f.count++
-	u.asked[source] = f
+	u.asked[slot] = f
 	// A device asking again replaces what it asked before.
 	for token, p := range u.waiting {
 		if !u.now().Before(p.Expires) || p.Address == source && p.Name == name {

@@ -100,17 +100,20 @@ func (u *DashboardUsecaseImpl) AuthWrite(key, source string) error { return u.au
 func (u *DashboardUsecaseImpl) auth(key, source string, write bool) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	f := u.window(source)
-	if f.count >= maxFailures {
-		return errorlist.ErrTooManyAttempts
-	}
 	keys, err := u.Keys.Load()
 	if err != nil {
 		return err
 	}
 	_, viewer := match(keys, key, AccessViewer)
+	admin := SameKey(key, keys.Admin)
+	slot, f := window(u.failed, source, u.Now())
+	// The shared limit does not stop a right key: keys are 256 random bits, and
+	// a flood of new addresses must not lock the admin out.
+	if f.count >= maxFailures && !(slot == sharedSource && (admin || viewer)) {
+		return errorlist.ErrTooManyAttempts
+	}
 	switch {
-	case SameKey(key, keys.Admin):
+	case admin:
 		return nil
 	case viewer:
 		if write {
@@ -120,7 +123,7 @@ func (u *DashboardUsecaseImpl) auth(key, source string, write bool) error {
 	}
 	if key != "" { // no key at all is not a guess
 		f.count++
-		u.failed[source] = f
+		u.failed[slot] = f
 		if f.count == maxFailures {
 			slog.Warn("too many wrong admin keys", "from", source)
 		}
@@ -252,15 +255,4 @@ func (u *DashboardUsecaseImpl) DeleteModel(rev, name, source string) (string, er
 		slog.Info("model removed", "model", name, "from", source)
 	}
 	return next, err
-}
-
-// window is source's count of wrong keys; the caller holds u.mu.
-func (u *DashboardUsecaseImpl) window(source string) failures {
-	now := u.Now()
-	f := u.failed[source]
-	if now.Sub(f.since) >= failureWindow {
-		delete(u.failed, source)
-		f = failures{since: now}
-	}
-	return f
 }

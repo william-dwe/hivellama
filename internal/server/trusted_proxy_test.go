@@ -1,8 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -126,5 +129,52 @@ func TestHubRefusesBadTrustedProxies(t *testing.T) {
 		Listen: "127.0.0.1:0", InContainer: true, TrustedProxies: "192.0.2.10,proxy.example"})
 	if err == nil || !strings.Contains(err.Error(), "HIVE_TRUSTED_PROXIES") || !strings.Contains(err.Error(), `"proxy.example"`) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// A public IPv6 /64 is one client to the limits, and no other address is grouped.
+func TestTrustedProxyIPv6Limits(t *testing.T) {
+	for _, c := range []struct {
+		why, first, second string
+		other              int
+	}{
+		{"same public /64", "2001:db8:1:2::1", "2001:db8:1:2:aaaa::2", 429},
+		{"another public /64", "2001:db8:1:2::1", "2001:db8:1:3::1", 401},
+		{"private IPv6", "fd00:db8:1:2::1", "fd00:db8:1:2::2", 401},
+		{"IPv4", "203.0.113.5", "203.0.113.6", 401},
+	} {
+		r := rigTrusting(t, "127.0.0.1")
+		call := func(from string) int {
+			status, _ := r.behind("GET", "/hive/api/v1/overview", "wrong", "", from)
+			return status
+		}
+		for range 10 {
+			call(c.first)
+		}
+		if got := call(c.second); got != c.other {
+			t.Errorf("%s: got %d, want %d", c.why, got, c.other)
+		}
+	}
+}
+
+// The start log says which proxies the hub trusts, also when there are none.
+func TestHubLogsTrustedProxies(t *testing.T) {
+	for list, want := range map[string]string{"": "proxies=[]", "192.0.2.7/24,2001:db8::1": `proxies="[192.0.2.0/24 2001:db8::1/128]"`} {
+		dir := t.TempDir()
+		seed := filepath.Join(dir, "hive.yaml")
+		rewrite(t, seed, config)
+		var out bytes.Buffer
+		old, w, flags := slog.Default(), log.Writer(), log.Flags()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		err := RunHub(ctx, HubOptions{ConfigPath: seed, KeysPath: filepath.Join(dir, "keys.json"),
+			Listen: "127.0.0.1:0", InContainer: true, TrustedProxies: list})
+		slog.SetDefault(old)
+		log.SetOutput(w)
+		log.SetFlags(flags)
+		if err != nil || !strings.Contains(out.String(), want) {
+			t.Errorf("%q: %v, log %s", list, err, out.String())
+		}
 	}
 }

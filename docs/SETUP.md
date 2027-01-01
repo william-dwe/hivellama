@@ -123,7 +123,8 @@ HIVE_TRUSTED_PROXIES=192.0.2.10 ./hive hub up
 
 It is not remembered: give it every time, or put `HIVE_TRUSTED_PROXIES=192.0.2.10` in a `.env` file in
 the `hivellama` folder, which git ignores. The value is IP addresses or CIDR ranges, separated by
-commas. The hub does not start if one of them is invalid.
+commas. The hub does not start if one of them is invalid, and logs the list when it starts
+(`trusted proxies`).
 
 - **The proxy must append the client's address to `X-Forwarded-For`, or overwrite the header with
   it.** A proxy that passes the header on unchanged lets every client choose its own address, and so
@@ -135,14 +136,17 @@ commas. The hub does not start if one of them is invalid.
   you expect. Before you set it, sign in through the proxy: `./hive hub logs` shows
   `signed in to the dashboard from=<address>`. If clients that skip the proxy get that same address,
   do not list it.
+- An IPv6 address with a port must be in brackets (`[2001:db8::5]:443`). Without them the port can
+  read as part of the address, and for a private (`fd...`) address each connection then counts as a
+  new client.
 - With several proxies in a row, list each of them. The hub takes the rightmost address in the header
   that is not listed.
 - A request with no readable address there counts as the proxy's.
 - Only those limits and "Asked from" change, and the log lines about sign-ins, wrong keys and requests
   to join. Other log lines still show the proxy, and the hub reaches workers as before.
-- The limits are for each address and there is no total one. A proxy open to many addresses allows
-  that many times more guesses, and the hub's memory grows with the number of addresses until it
-  restarts.
+- The limits are for each address, a public IPv6 /64 counting as one, and there is no total one. A
+  proxy open to many addresses allows that many times more guesses.
+  [ADMIN.md](ADMIN.md#api) says what happens with very many addresses.
 
 ## Worker on a Mac
 

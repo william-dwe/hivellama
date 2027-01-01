@@ -50,11 +50,11 @@ func checkPassword(password, stored string) bool {
 // Login takes the password, or the admin key, which also works when the
 // password is forgotten or not yet set.
 func (u *DashboardUsecaseImpl) Login(secret, source string) (string, time.Duration, error) {
-	if err := u.attempt(source); err != nil {
-		return "", 0, err
-	}
 	keys, err := u.Keys.Load()
 	if err != nil {
+		return "", 0, err
+	}
+	if err := u.attempt(source, SameKey(secret, keys.Admin)); err != nil {
 		return "", 0, err
 	}
 	u.hashing.Lock() // one at a time: hashing is deliberately slow
@@ -68,7 +68,7 @@ func (u *DashboardUsecaseImpl) Login(secret, source string) (string, time.Durati
 	lifetime := time.Duration(u.Settings().SessionHours) * time.Hour
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	delete(u.failed, source)
+	delete(u.failed, limitKey(source)) // never the shared entry
 	for t, until := range u.sessions {
 		if !u.Now().Before(until) {
 			delete(u.sessions, t)
@@ -80,16 +80,19 @@ func (u *DashboardUsecaseImpl) Login(secret, source string) (string, time.Durati
 }
 
 // attempt counts a sign-in before it is checked, so that guesses sent at once
-// cannot slip past the limit.
-func (u *DashboardUsecaseImpl) attempt(source string) error {
+// cannot slip past the limit. The shared limit does not stop the admin key.
+func (u *DashboardUsecaseImpl) attempt(source string, adminKey bool) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	f := u.window(source)
+	slot, f := window(u.failed, source, u.Now())
 	if f.count >= maxFailures {
+		if slot == sharedSource && adminKey {
+			return nil
+		}
 		return errorlist.ErrTooManyAttempts
 	}
 	f.count++
-	u.failed[source] = f
+	u.failed[slot] = f
 	return nil
 }
 

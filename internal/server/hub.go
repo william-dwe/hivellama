@@ -86,5 +86,6 @@ func RunHub(ctx context.Context, o HubOptions) error {
 		return err
 	}
 	slog.Info("hub listening", "address", listen, "models", path)
+	slog.Info("trusted proxies", "proxies", proxies)
 	return serve(ctx, l, HubRoutes(handler.NewHubHandler(hub, usage, o.DistDir), handler.NewAdminHandler(hub, dashboard, usage, join, proxies...)))
 }
