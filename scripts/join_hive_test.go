@@ -67,7 +67,8 @@ type device struct {
 	dir    string
 	env    []string
 	system string
-	real   bool // keep the real address rule; otherwise loopback is the tailnet
+	typed  string // at the key prompt; "" is just Enter
+	real   bool   // keep the real address rule; otherwise loopback is the tailnet
 }
 
 func (d *device) write(name, text string, mode os.FileMode) {
@@ -113,12 +114,13 @@ func (d *device) up(hub string) (string, error) {
 	// The container's program is the one in container.
 	d.write("stand-ins/docker", `#!/bin/sh
 echo "$*" >> "$(dirname "$0")/../docker.log"
+cat >/dev/null # takes what it is given, so the key prompt must come from elsewhere
 case "$*" in *" worker check "*) exec "$(dirname "$0")/../container" worker check ;; esac
 `, 0o700)
 	cmd := exec.Command(bash, filepath.Join(d.dir, "hive"), "worker", "up", "--hub", hub, "--name", "demo")
 	cmd.Env = append([]string{"PATH=" + filepath.Join(d.dir, "stand-ins") + ":" + os.Getenv("PATH"),
 		"HOME=" + d.dir, "HIVE_HOME=" + filepath.Join(d.dir, "home"), "HIVE_JOIN_INTERVAL=0"}, d.env...)
-	cmd.Stdin = strings.NewReader("\n") // Enter at the key prompt
+	cmd.Stdin = strings.NewReader(d.typed + "\n")
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -210,17 +212,19 @@ func TestJoinOnAMac(t *testing.T) {
 // On Linux the program is in the image, which ./hive builds from its own source.
 func TestJoinOnLinux(t *testing.T) {
 	for name, c := range map[string]struct {
-		program, saved string
-		joins          int
-		fails          bool
+		program, saved, typed string
+		joins                 int
+		fails                 bool
 	}{
-		"joins":                    {newProgram, "", 1, false},
-		"program refuses":          {badProgram, "", 0, true},
-		"program refuses, old key": {badProgram, "bad-key", 0, false},
+		"joins":                    {newProgram, "", "", 1, false},
+		"given a key":              {newProgram, "", "good-key", 0, false},
+		"program refuses":          {badProgram, "", "", 0, true},
+		"program refuses, old key": {badProgram, "bad-key", "", 0, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			d, h := newJoin(t, "Linux", true)
+			d.typed = c.typed
 			d.write("container", c.program, 0o700)
 			if c.saved != "" {
 				d.write("data/worker/worker.key", c.saved, 0o600)
