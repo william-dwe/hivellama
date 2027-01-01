@@ -1,0 +1,110 @@
+# Checks every pull request and every push to main. Takes no secrets and pushes nothing.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go vet and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5" # as in the Dockerfile
+      - run: go vet ./...
+      - run: go test ./...
+
+  dashboard:
+    name: Dashboard build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24" # as in the Dockerfile
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+  docker:
+    name: Docker images start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      HIVE_VERSION: v1.3.0
+      # Stands in for the runner's Tailscale address: the hub and a worker accept no other.
+      HIVE_BIND: 100.64.0.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare the runner
+        run: |
+          sudo ip addr add "$HIVE_BIND/32" dev lo
+          echo "HIVE_UID=$(id -u)" >>"$GITHUB_ENV"
+          echo "HIVE_GID=$(id -g)" >>"$GITHUB_ENV"
+          cp config/hive.example.yaml config/hive.yaml # assigns no model
+          mkdir -p data/hub data/worker data/ollama
+          chmod 700 data/hub data/worker
+
+      - name: Build the hub image
+        run: docker compose build hub
+
+      - name: Build the worker image
+        run: docker compose -f compose.worker.yml build worker
+
+      - name: Start the hub
+        run: docker compose up -d hub
+
+      - name: Start a worker and its Ollama
+        run: |
+          key=$(docker compose exec -T hub /hive hub add-worker ci | tail -n1)
+          echo "::add-mask::$key"
+          (umask 077 && printf '%s\n' "$key" >data/worker/worker.key)
+          docker compose -f compose.worker.yml run --rm --no-deps -T worker \
+            worker config --hub "http://$HIVE_BIND:11600" --name ci
+          docker compose -f compose.worker.yml up -d
+
+      - name: The running hub and worker report the version
+        run: |
+          want=${HIVE_VERSION#v}
+          key=$(docker compose exec -T hub /hive hub admin-key)
+          echo "::add-mask::$key"
+          for _ in $(seq 60); do
+            overview=$(curl -sf -m 5 -H "Authorization: Bearer $key" "http://$HIVE_BIND:11600/hive/api/v1/overview") &&
+              jq -e '.workers[] | select(.name == "ci" and .state == "online")' <<<"$overview" >/dev/null && break
+            sleep 2
+          done
+          jq '{version, workers: [.workers[] | {name, state, version, ollama_version, installed}]}' <<<"$overview"
+          jq -e --arg v "$want" '.version == $v' <<<"$overview" >/dev/null ||
+            { echo "::error::the hub does not report $want"; exit 1; }
+          jq -e --arg v "$want" '.workers[] | select(.name == "ci") | .state == "online" and .version == $v' <<<"$overview" >/dev/null ||
+            { echo "::error::the worker did not check in with $want"; exit 1; }
+
+      - name: Logs
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 100 hub
+          docker compose -f compose.worker.yml ps -a
+          docker compose -f compose.worker.yml logs --tail 100
