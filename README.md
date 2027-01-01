@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="web/public/favicon.svg" width="128" alt="Hivellama icon: a yellow llama with the stripes and wing of a bee">
+  <img src="web/public/favicon.svg" width="128" alt="Hivellama icon: a dark llama with bee stripes on its neck, in a yellow honeycomb cell">
 </p>
 
 <h1 align="center">Hivellama</h1>
@@ -159,8 +159,8 @@ remembered.
 
 - The hub and the workers listen on your Tailscale network, not on the internet or your local
   network. Traffic is plain HTTP inside Tailscale, which encrypts it between devices.
-- Ollama listens on `127.0.0.1` only. A worker refuses requests if it finds that other machines can
-  reach its Ollama.
+- Ollama listens on `127.0.0.1` only. If other machines can reach it, the worker refuses to start. It
+  checks again at every check-in, and refuses requests for as long as that is so.
 - Every request for a model needs a key, and so does every check-in. Workers accept only the inference
   endpoints, plus a model description for the hub.
 - Prompts pass through the hub to the worker. Hivellama doesn't log or store them, or the replies.
@@ -211,4 +211,4 @@ Docker builds the dashboard itself. A plain `go build` without the npm step work
 
 ## License
 
-No license has been chosen yet.
+Hivellama is open source under the [MIT License](LICENSE).

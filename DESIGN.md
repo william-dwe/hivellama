@@ -96,7 +96,8 @@ The hub's own combos can fall back to another model (chat only). Cloud fallback 
 3. Hub and worker listen only on the tailnet (the hub also on its Docker network).
    Never `0.0.0.0` or a LAN address. With no tailnet address, they refuse to start.
 4. Ollama stays on `127.0.0.1`. The worker refuses to start if Ollama is reachable on
-   any other address.
+   any other address. It checks again at every check-in; while Ollama is exposed, it refuses requests
+   and tells the hub to send none.
 5. The worker forwards only the three inference endpoints, and describes a model to the hub.
    Ollama's pull, delete and create APIs are never exposed.
 6. Only the model list (`hive.yaml` and the admin key) triggers downloads. A request for an unknown model returns 404.

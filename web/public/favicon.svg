@@ -1,9 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Hivellama">
   <title>Hivellama</title>
-  <path d="M14 48v12M22 50v10M34 50v10M42 48v12" stroke="#e0a000" stroke-width="4.800" stroke-linecap="round"/>
-  <path d="M36 44V19c0-3.200 1-5.700 2.800-7.500C37 8.500 37.500 5 39.700 2c3.400 1.700 5.100 4.700 5 8.300 1.900.8 3.200 2.300 3.700 4.300l6.200 1.700c3.500 1 4.900 3.300 4.300 6.200-.6 2.700-2.800 4.100-5.900 4.100H48V42z" fill="#f5b301"/>
-  <rect x="4" y="32" width="44" height="20" rx="10" fill="#f5b301"/>
-  <path d="M18 32v20M26 32v20M34 32v20" stroke="#231900" stroke-width="4"/>
-  <path d="M28 29.500C12 31 4.500 24 7 17.500S22 14 28 29.500z" fill="#fff3cd" stroke="#e0a000" stroke-width="2.500" stroke-linejoin="round"/>
-  <circle cx="46.500" cy="18.500" r="2" fill="#231900"/>
+  <path d="M32 5 55.400 18.500v27L32 59 8.600 45.500v-27z" fill="#f5b301" stroke="#f5b301" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M22 46V25c0-3.700 1-6.300 3-8-1.800-2.800-1.500-6 .6-8.800 3 1.600 4.500 4 4.500 7h1.600c-.6-3 .2-5.700 2.300-8 2.900 2.300 3.700 5.300 2.700 8.700 1.700.9 2.700 2.300 3.100 4.200l3.200 1c2.700.9 3.900 2.700 3.500 5-.4 2.400-2.200 3.600-4.800 3.600H38c-1.900 0-3 1.100-3 3V46c0 4.500-2.300 8-6.500 11.500C24.300 54 22 50.500 22 46z" fill="#231900"/>
+  <path d="M21 36h15M21 44h15" stroke="#f5b301" stroke-width="3.800"/>
+  <circle cx="36.500" cy="21.800" r="1.700" fill="#f5b301"/>
 </svg>
