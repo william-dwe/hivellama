@@ -12,12 +12,22 @@ the work of others, listed here with their licenses. Tools used only to build or
 | golang.org/x/sys | v0.51.0 | hub, worker | [BSD 3-Clause](#bsd-3-clause) |
 | golang.org/x/term | v0.49.0 | hub, worker | [BSD 3-Clause](#bsd-3-clause) |
 | gopkg.in/yaml.v3 | v3.0.1 | hub, worker | [MIT and Apache 2.0](#yamlv3) |
+| Mozilla's list of certificate authorities, as packaged by Alpine Linux | `ca-certificates-bundle` 20261020-r0 | Docker image | [MPL 2.0](#mozillas-certificate-authorities) |
 | react | 19.3.1 | dashboard | [MIT](#mit) |
 | react-dom | 19.3.1 | dashboard | [MIT](#mit) |
 | scheduler | 0.28.0 | dashboard | [MIT](#mit) |
 | [9router](https://github.com/decolua/9router) | license read at commit 42a5751 | dashboard: its surfaces and shapes follow 9router's | [MIT](#mit) |
 | [Lucide](https://lucide.dev) | 1.98.0 | dashboard: its icons, except the bee | [ISC, and MIT for the icons from Feather](#lucide) |
 | [@lucide/lab](https://www.npmjs.com/package/@lucide/lab) | 0.25.0 | dashboard: the bee icon | [ISC](#lucide) |
+
+## Mozilla's certificate authorities
+
+The Docker image contains `/etc/ssl/certs/ca-certificates.crt`, unchanged from Alpine Linux's package
+`ca-certificates-bundle`, which is made from `certdata.txt` of Mozilla's NSS. It is under the
+[Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). Its source is available at no charge:
+[certdata.txt](https://hg.mozilla.org/projects/nss/file/tip/lib/ckfw/builtins/certdata.txt) from Mozilla,
+and [the package's source](https://gitlab.alpinelinux.org/alpine/ca-certificates) from Alpine Linux.
+The package's scripts, which have licenses of their own, are not in the image.
 
 ## MIT
 

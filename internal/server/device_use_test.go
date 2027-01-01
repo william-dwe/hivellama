@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +65,7 @@ func newMemoryRig(t *testing.T) *memoryRig {
 	}))
 	t.Cleanup(hub.Close)
 	m.w = usecase.NewWorkerUsecase(usecase.WorkerConfig{Name: "alpha", Address: "100.64.0.1:11500", OllamaURL: ollama.URL,
-		Ollama: repository.NewOllamaRepository(ollama.URL), Hub: repository.NewHubRepository(hub.URL, "key"),
+		Ollama: repository.NewOllamaRepository(ollama.URL), Hub: repository.NewHubRepository(hub.URL, "key", netip.Addr.IsLoopback),
 		Host: &m.host, Upstream: repository.NewUpstreamRepository(), Now: func() time.Time { return m.clock }})
 	return m
 }

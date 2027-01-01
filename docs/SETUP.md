@@ -80,6 +80,36 @@ Without `--hub` and `--name`, `./hive worker up` asks for them once. The answers
 `worker.env`, which git ignores. On a Mac, edit that file to change them. On Linux, pass
 `--hub` or `--name` again: the worker's own saved settings come before `worker.env`.
 
+## An https address for the hub
+
+If a reverse proxy in your tailnet gives the hub an https address, a worker can use that as its hub URL:
+`./hive worker up --hub 'https://<hub>' --name my-mac`. Check-ins then depend on the proxy too. The hub
+still sends requests straight to the worker.
+
+- The name must have a Tailscale IPv4 address (`100.64.0.0/10`). The worker checks the address of every
+  connection it makes to the hub, also for `http`. It uses no proxy from the environment and follows no
+  redirect.
+- The certificate must be valid. No option skips that. On Linux the worker trusts the public
+  authorities in its Docker image, so a private one does not work there. On a Mac the worker uses the
+  system's check. If `SSL_CERT_FILE` or `SSL_CERT_DIR` is set there, it trusts the authorities in those
+  instead.
+- Approving a device replaces the key that is in use under its name, so `./hive` checks the hub before it
+  asks for a key or an approval. It stops if the hub has no Tailscale address, and without a saved key
+  also if the hub can't be used for another reason.
+- **That check is not complete on a Mac without `bin/hive-worker`.** Only `curl` can check the certificate
+  then, and it may trust an authority that the worker program does not, for example through
+  `CURL_CA_BUNDLE`. The device is then approved, its old key stops working, and the worker can't check in.
+  With a certificate from a public authority this is unlikely.
+- Behind the proxy, the hub sees the proxy's address for every device. "Asked from" on the approval page
+  shows that address, so compare the code and the name. The limits on requests to join and on wrong
+  keys and passwords are shared by everyone who comes through the proxy. Two devices that ask to join
+  under the same name replace each other's request.
+- Update first. A hub from before v1.3.0 gives Macs a worker program that refuses `https`, and `./hive`
+  then says so. If `bin/hive-worker` itself is that old, `./hive` asks you to remove it.
+- Update the `hivellama` folder on the device too (`git pull`). An older `./hive` doesn't check: it gets
+  the device approved, which replaces the key, and then an older worker program stops with "hub URL must look like
+  http://<hub>:11600". A worker that still ran with the old key is then refused by the hub.
+
 ## Worker on a Mac
 
 - The key is saved in `~/.config/hivellama`.

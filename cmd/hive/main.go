@@ -29,10 +29,11 @@ const usage = `usage:
   hive hub serve
   hive hub add-worker <name> | remove-worker <name>
   hive hub client-key | admin-key | viewer-key
-  hive worker up|config [--hub http://<hub>:11600] [--name <name>]
+  hive worker up|config [--hub <URL of the hub>] [--name <name>]
        [--max-memory <GB>] [--max-disk <GB>] [--max-parallel <n>]
        [--keep-unused <10m|never>]
        [--port 11500] [--ollama <URL of your own Ollama>]
+  hive worker check --hub <URL of the hub>
   hive version | licenses`
 
 func env(name, fallback string) string {
@@ -103,6 +104,13 @@ func run(ctx context.Context, args []string) error {
 		return worker(ctx, args[2:], true)
 	case "worker config":
 		return worker(ctx, args[2:], false)
+	case "worker check":
+		f := flag.NewFlagSet("check", flag.ContinueOnError)
+		hub := f.String("hub", "", "hub URL")
+		if err := f.Parse(args[2:]); err != nil {
+			return err
+		}
+		return server.CheckHub(ctx, strings.TrimSuffix(*hub, "/"))
 	}
 	return errors.New(usage)
 }

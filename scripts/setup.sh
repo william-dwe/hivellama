@@ -243,24 +243,22 @@ worker_setup() {
   saved=$HIVE_NAME
 
   while :; do
-    ask "Hub URL" '^https?://[^ /]+(:[0-9]+)?/?$' "$HIVE_HUB"
+    ask "Hub URL" "${HUB_RE%?}/?$" "$HIVE_HUB"
     HIVE_HUB=${ANSWER%/}
-    [ "$(http_code "$HIVE_HUB")" = 401 ] && { ok "the hub answers"; break; }
-    bad "no hub answers there. Is it running, and is this device on the same tailnet?"
+    if [ "$os" = Darwin ]; then check_mac_hub bin/hive-worker; else check_hub; fi && { ok "the hub answers"; break; }
+    bad "this hub can't be used. Is it running, and is this device on the same tailnet?"
     yes_no "Try another address?" || return
   done
-  case $HIVE_HUB in
-    *"//$TSIP:"*) bad "Known limit: a worker on the hub's own machine may not be reachable by the hub." ;;
-  esac
+  [ "$HUB_IP" != "$TSIP" ] || bad "Known limit: a worker on the hub's own machine may not be reachable by the hub."
   ask "Worker name (lowercase letters, digits, dashes)" "$NAME_RE" "${HIVE_NAME:-$(default_name)}"
   HIVE_NAME=$ANSWER
 
-  local keyfile flags=()
+  local keyfile flags=() HIVE_NEW_KEY=0
   if [ "$os" = Darwin ]; then keyfile="${HIVE_HOME:-$HOME/.config/hivellama}/worker.key"
   else keyfile=data/worker/worker.key; fi
   if [ -s "$keyfile" ]; then
     [ -n "$saved" ] && [ "$saved" != "$HIVE_NAME" ] && note "The saved key was for $saved."
-    yes_no "Use the key already saved on this device?" || rm -f "$keyfile"
+    yes_no "Use the key already saved on this device?" || HIVE_NEW_KEY=1
   fi
 
   title "How much to share"
@@ -284,7 +282,7 @@ worker_setup() {
     # The "+" form keeps bash 3.2 from failing on an empty list.
     mac_worker_up ${flags[@]+"${flags[@]}"}
   else
-    HIVE_GPU=$gpu ./hive worker up --hub "$HIVE_HUB" --name "$HIVE_NAME" ${flags[@]+"${flags[@]}"} ||
+    HIVE_NEW_KEY=$HIVE_NEW_KEY HIVE_GPU=$gpu ./hive worker up --hub "$HIVE_HUB" --name "$HIVE_NAME" ${flags[@]+"${flags[@]}"} ||
       { bad "the worker did not start"; pause; return; }
     ok "started. Logs: ./hive worker logs   Stop: ./hive worker down"
     pause

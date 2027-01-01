@@ -42,6 +42,7 @@ mac_worker_up() {
     die "a Tailscale Serve rule exposes Ollama's port 11501: remove it first"
   fi
   resolve_worker
+  check_mac_hub "$bin" || { [ $? = 1 ] && [ -x "$bin" ] && [ -s "$keyfile" ]; } || die "the worker was not started"
   save_worker
   ensure_key "$keyfile"
   [ -x "$bin" ] || fetch_worker "$HIVE_HUB" "$HIVE_NAME" "$keyfile" "$bin" || exit
@@ -61,6 +62,10 @@ linux_worker_config() {
   fi
   take_flags "$@"
   resolve_worker
+  # Not from stdin, which may hold the key.
+  worker_compose build worker </dev/null || die "the worker was not built"
+  # The container has its own list of certificate authorities, so it checks the hub too.
+  check_hub worker_compose run --rm --no-deps -T worker || { [ $? = 1 ] && [ -s data/worker/worker.key ]; } || die "the worker was not started"
   save_worker
   ensure_key data/worker/worker.key
 }
@@ -98,7 +103,6 @@ case "${1:-}" in
           die "a Tailscale Serve rule exposes Ollama's port 11501: remove it first"
         fi
         linux_worker_config "${@:3}"
-        worker_compose build worker
         # Saves the settings.
         worker_compose run --rm --no-deps worker worker config --hub "$HIVE_HUB" --name "$HIVE_NAME" ${REST[@]+"${REST[@]}"}
         worker_compose up -d

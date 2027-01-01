@@ -29,6 +29,8 @@ type WorkerOptions struct {
 	// DedicatedOllama says that OllamaURL serves Hivellama only.
 	DedicatedOllama bool
 	KeepUnused      time.Duration // negative: never delete models
+
+	listen func(network, address string) (net.Listener, error) // for tests; nil: net.Listen
 }
 
 // CheckOllamaURL accepts only a loopback Ollama and returns its port.
@@ -42,22 +44,33 @@ func CheckOllamaURL(raw string) (string, error) {
 	return "", fmt.Errorf("Ollama URL must look like http://127.0.0.1:11434, not %q", raw)
 }
 
-// CheckHubURL keeps the worker key from leaving the tailnet in plain HTTP.
+// CheckHubURL refuses a hub that is not in the tailnet. Its name may have other
+// addresses too: NewHubRepository never connects to those.
 func CheckHubURL(ctx context.Context, raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "http" || u.Host == "" || u.Path != "" {
-		return fmt.Errorf("hub URL must look like http://<hub>:11600, not %q", raw)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" ||
+		*u != (url.URL{Scheme: u.Scheme, Host: u.Host}) {
+		return fmt.Errorf("hub URL must look like http://<hub>:11600 or https://<hub>, not %q", raw)
 	}
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", u.Hostname())
 	if err != nil {
 		return fmt.Errorf("hub: %w", err)
 	}
 	for _, ip := range ips {
-		if !entity.IsTailnet(ip) {
-			return fmt.Errorf("hub %s is not a Tailscale address", u.Hostname())
+		if entity.IsTailnet(ip) {
+			return nil
 		}
 	}
-	return nil
+	return fmt.Errorf("hub %s is not a Tailscale address", u.Hostname())
+}
+
+// CheckHub tries the hub the way a worker will connect to it, but without a key.
+// ./hive runs it before it asks for a key, which may replace the one in use.
+func CheckHub(ctx context.Context, raw string) error {
+	if err := CheckHubURL(ctx, raw); err != nil {
+		return err
+	}
+	return repository.NewHubRepository(raw, "", entity.IsTailnet).Reach(ctx)
 }
 
 // workerAddress is the tailnet address the worker listens on.
@@ -119,12 +132,15 @@ func RunWorker(ctx context.Context, o WorkerOptions) error {
 		Name: o.Name, Address: addr, Key: o.Key, OllamaURL: o.OllamaURL, OllamaPort: port, Limits: o.Limits,
 		OwnsOllama: owns, KeepUnused: o.KeepUnused,
 		Ollama:   repository.NewOllamaRepository(o.OllamaURL),
-		Hub:      repository.NewHubRepository(o.HubURL, o.Key),
+		Hub:      repository.NewHubRepository(o.HubURL, o.Key, entity.IsTailnet),
 		Host:     host,
 		Upstream: repository.NewUpstreamRepository(),
 		Console:  console,
 	})
-	l, err := net.Listen("tcp", addr)
+	if o.listen == nil {
+		o.listen = net.Listen
+	}
+	l, err := o.listen("tcp", addr)
 	if err != nil {
 		return err
 	}

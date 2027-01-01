@@ -59,6 +59,7 @@ func fetchWith(t *testing.T, setup string, width int, h http.HandlerFunc, meanwh
 . ./join_hive.sh
 . ./fetch_worker.sh
 die() { echo "hive: $*" >&2; exit 1; }
+HUB_CURL=(-q)
 QUIET=1 LOG_EVERY=2 GIVE_UP=2
 terminal=$3
 columns() { [ "$terminal" = 0 ] || echo "$terminal"; }

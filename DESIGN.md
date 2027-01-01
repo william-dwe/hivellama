@@ -107,7 +107,8 @@ The hub's own combos can fall back to another model (chat only). Cloud fallback 
 9. Keys never go in git or on a command line. They live in files with mode `0600`.
 10. Logs never contain prompts, replies or keys.
 
-Traffic is plain HTTP inside Tailscale, which encrypts it between devices.
+Traffic is plain HTTP inside Tailscale, which encrypts it between devices. A worker may also check in
+over https, through a reverse proxy in the tailnet that you run; the hub still calls the worker directly.
 
 ## Commands
 

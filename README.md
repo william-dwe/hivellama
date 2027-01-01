@@ -81,7 +81,8 @@ git clone https://github.com/william-dwe/hivellama && cd hivellama
 ./hive
 ```
 
-Choose **Worker**. Enter the hub's URL (`http://<hub>:11600`, where `<hub>` is its Tailscale address) and
+Choose **Worker**. Enter the hub's URL (`http://<hub>:11600`, where `<hub>` is its Tailscale address, or its
+[https address](docs/SETUP.md#an-https-address-for-the-hub) if it has one) and
 the worker name, press Enter three times to keep the default limits, and choose **Yes** to start. Then
 paste the key from the hub, or press Enter and approve the device in the dashboard.
 
@@ -158,7 +159,9 @@ remembered.
 ## Security
 
 - The hub and the workers listen on your Tailscale network, not on the internet or your local
-  network. Traffic is plain HTTP inside Tailscale, which encrypts it between devices.
+  network. Traffic is plain HTTP inside Tailscale, which encrypts it between devices. A worker can also
+  reach the hub [over https](docs/SETUP.md#an-https-address-for-the-hub). Either way it connects to the
+  hub only at a Tailscale address.
 - Ollama listens on `127.0.0.1` only. If other machines can reach it, the worker refuses to start. It
   checks again at every check-in, and refuses requests for as long as that is so.
 - Every request for a model needs a key, and so does every check-in. Workers accept only the inference

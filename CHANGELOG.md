@@ -32,6 +32,8 @@ Start with the [quick start](https://github.com/william-dwe/hivellama#quick-star
 
 - `./hive` is a guided setup for the hub and for workers. A new device can also join without a key:
   approve it in the dashboard.
+- A worker can use an `https` hub URL, for a hub behind a reverse proxy inside your tailnet. Update
+  the hub and the worker first: older ones refuse it.
 - Each device sets its own limits: model size, disk space and requests at once.
 - Downloads show their progress, say when no data arrives, and stop with a clear error.
 - A worker refuses a download that would leave less than 5 GB free on the device, and stops a running
@@ -87,5 +89,5 @@ Workers from before this release show the version "unknown" until they are updat
 
 **Good to know**
 
-- The Linux worker containers have not been tried on a real device yet, as far as we know.
+- The Linux worker containers have not been tried on a real device yet.
 - A worker on the hub's own machine gets no requests. Use another device.
