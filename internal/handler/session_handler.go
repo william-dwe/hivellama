@@ -35,7 +35,7 @@ func (h *AdminHandler) Login() http.HandlerFunc {
 			writeAPIError(w, errorlist.ErrUnauthorized)
 			return
 		}
-		token, lifetime, err := h.dashboard.Login(in.Password, source(r))
+		token, lifetime, err := h.dashboard.Login(in.Password, h.client(r))
 		if err != nil {
 			writeAPIError(w, err)
 			return

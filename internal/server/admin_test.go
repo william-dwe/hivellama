@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,7 +29,7 @@ type adminRig struct {
 }
 
 // newAdminRig starts a hub with worker alpha added but not yet checked in.
-func newAdminRig(t *testing.T) *adminRig {
+func newAdminRig(t *testing.T, trusted ...netip.Prefix) *adminRig {
 	t.Helper()
 	r := &adminRig{t: t, dir: t.TempDir(), clock: time.Date(2026, 12, 31, 6, 0, 0, 0, time.UTC)}
 	seed := filepath.Join(r.dir, "hive.yaml")
@@ -57,7 +58,7 @@ func newAdminRig(t *testing.T) *adminRig {
 	hub := usecase.NewHubUsecase(usecase.HubConfig{Keys: r.keys, Config: cfg, Workers: workers,
 		Upstream: repository.NewUpstreamRepository(), Adapters: adapters, Routing: routing, Now: now})
 	dashboard := usecase.NewDashboardUsecase(usecase.DashboardConfig{Keys: r.keys, Config: cfg, Workers: workers, AdapterRepo: adapters, SettingsRepo: settings, RoutingRepo: routing, Now: now})
-	s := httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, r.dir), handler.NewAdminHandler(hub, dashboard, usage, usecase.NewJoinHiveUsecase(r.keys, dashboard, now))))
+	s := httptest.NewServer(HubRoutes(handler.NewHubHandler(hub, usage, r.dir), handler.NewAdminHandler(hub, dashboard, usage, usecase.NewJoinHiveUsecase(r.keys, dashboard, now), trusted...)))
 	t.Cleanup(s.Close)
 	r.url = s.URL
 	return r
