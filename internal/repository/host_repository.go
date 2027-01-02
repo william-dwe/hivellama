@@ -25,6 +25,8 @@ type HostRepository interface {
 	RAMBytes() uint64
 	// MemoryUsedBytes leaves out file cache, which the system gives back on demand.
 	MemoryUsedBytes(ctx context.Context) (n uint64, known bool)
+	// UnifiedMemory says that the GPU's memory is the device's own, as on a Mac.
+	UnifiedMemory() bool
 	// FreeDiskBytes is what is left on the disk that holds the models; known is
 	// false when it could not be read.
 	FreeDiskBytes() (n uint64, known bool)
@@ -72,6 +74,9 @@ func (HostRepositoryImpl) RAMBytes() uint64 {
 	}
 	return 0
 }
+
+// UnifiedMemory is true on a Mac: Hivellama's Macs are Apple Silicon.
+func (HostRepositoryImpl) UnifiedMemory() bool { return runtime.GOOS == "darwin" }
 
 // MemoryUsedBytes reads the whole device, also from inside a container.
 func (HostRepositoryImpl) MemoryUsedBytes(ctx context.Context) (uint64, bool) {

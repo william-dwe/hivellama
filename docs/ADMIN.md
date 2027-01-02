@@ -93,7 +93,7 @@ Everything a page needs, in one call. Poll every 5 seconds.
     "ollama_version": "0.40.26",
     "ram_bytes": 51539607552,
     "free_disk_bytes": 135600000000,
-    "memory_use": { "average_percent": 62.4, "seconds": 300 },
+    "memory_use": { "average_percent": 62.4, "seconds": 300, "models_percent": 38.1 },
     "limits": { "max_memory_bytes": 36000000000, "max_disk_bytes": 50000000000, "max_parallel": 2 },
     "installed": [{ "name": "qwen3:0.6b", "size": 522000000 }],
     "loaded": ["qwen3:0.6b"],
@@ -127,6 +127,15 @@ Everything a page needs, in one call. Poll every 5 seconds.
   cache, averaged over the last `seconds`: at most 300, less just after the worker started. It is
   left out until a worker reports it, which older ones never do. For a worker that isn't
   `online` it is the last value reported, like the rest.
+- `memory_use.models_percent` is the part of `average_percent` that loaded models take, over the
+  same window, from `size` and `size_vram` in Ollama's `/api/ps`. On a Mac, whose GPU uses the
+  device's memory, that is `size`. Elsewhere it is `size` less `size_vram`: a graphics card has
+  memory of its own. It is never more than `average_percent`, because the total leaves out
+  file-backed pages, which a loaded model may partly be made of; what is left for other apps is
+  then less than they really take. On Linux with an integrated GPU, whose memory is the
+  device's too, the part in the GPU is not counted, so it shows up with the other apps. It is left
+  out by an older worker, and unless every reading in the window has the sizes: so also for up to
+  5 minutes after Ollama did not answer or gave none.
 - `in_flight` is how many requests this hub has with the worker at the moment of the call: from
   when one is sent until its reply has ended. A request that starts and ends between two polls
   is never seen here; `GET /usage` has it afterwards.

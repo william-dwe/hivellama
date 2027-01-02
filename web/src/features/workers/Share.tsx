@@ -1,82 +1,144 @@
+import type { ReactNode } from 'react'
 import type { Worker } from '../../shared/api/api'
 import { gb } from '../../shared/lib/format'
 
-// Memory and disk read the same way: the amount, what it is, its bar, and last
-// what the device has. Without a limit there is no share to draw, so no bar.
-// unavailable is the end part of the bar that the device cannot provide now; note
-// says the same in words.
-type Bar = { value: number; max: number; label: string; full?: boolean; unavailable?: number }
-type Props = { amount: string; what: string; bar?: Bar; device: string; note?: string }
+// Memory and disk read the same way: the headline, its bar, and what the bar's
+// parts amount to. about says all of it in words, on hover and to a screen reader.
+type Props = { className?: string; head: ReactNode; bar?: ReactNode; about: string; children: ReactNode }
 
-function Share({ amount, what, bar, device, note }: Props) {
+function Share({ className = '', head, bar, about, children }: Props) {
   return (
-    <div className="share">
-      <div>{amount}</div>
-      <div className="muted">{what}</div>
-      {bar
-        ? (
-          <div className="bar">
-            <progress className={bar.full ? 'full' : ''} max={bar.max} value={bar.value} aria-label={bar.label} />
-            {!!bar.unavailable && <span className="unavailable" style={{ width: `${(bar.unavailable / bar.max) * 100}%` }} />}
-          </div>
-        )
-        : <div className="no-bar" aria-hidden="true" />}
-      <div className="muted">{device}</div>
-      {note && <div className="note-line">{note}</div>}
+    <div className={`share ${className}`} title={about}>
+      <div className="share-head">{head}</div>
+      {bar && <div className="bar-box" aria-hidden="true">{bar}</div>}
+      <div className="muted">{children}</div>
+      <span className="sr-only">{about}</span>
     </div>
   )
 }
 
-function memoryNote(w: Worker) {
-  const use = w.memory_use
-  if (!use) return w.state === 'online' ? 'memory use not reported yet' : 'memory use not reported'
-  const minutes = Math.floor(use.seconds / 60)
-  const window = minutes >= 5 ? '5 min' : minutes ? `${minutes} min so far` : 'under 1 min so far'
-  return `${Math.max(1, Math.round(use.average_percent))}% used on average (${window})${w.state === 'online' ? '' : ' when last reported'}`
+// "24 GB" rather than "24.0 GB".
+const size = (bytes: number) => gb(bytes).replace('.0 GB', ' GB')
+
+const percent = (part: number) => `${Math.min(100, Math.max(0, part))}%`
+
+const Part = ({ kind, of }: { kind: string; of: number }) => of > 0 ? <i className={`${kind}-part`} style={{ width: percent(of) }} /> : null
+
+// One key for both columns.
+export function Legend() {
+  return (
+    <div className="legend muted">
+      <span><i className="models-part" />models</span>
+      <span><i className="other-part" />other apps</span>
+      <span><i className="free-part" />free</span>
+      <span><i className="no-room-part" />no room on the device</span>
+      <span><i className="mark inline" />memory limit per model</span>
+    </div>
+  )
 }
 
-// The bar is the largest single model accepted, not what is in use: that is
-// only in the note.
 export function Memory({ w }: { w: Worker }) {
   const limit = w.limits?.max_memory_bytes
   const total = w.ram_bytes
+  const use = w.memory_use
+  const online = w.state === 'online'
+  const accepts = limit ? `up to ${size(limit)} per model` : limit === 0 ? 'no limit per model' : 'model limit not reported'
+
+  const used = use ? Math.min(100, use.average_percent) : 0
+  const models = use?.models_percent === undefined ? undefined : Math.min(used, Math.max(0, use.models_percent))
+  const shown = `${Math.max(1, Math.round(used))}%`
+  // The two amounts add up to the one in use, also once rounded.
+  const inUse = Math.round((used / 100) * total / 1e8)
+  const inModels = models === undefined ? 0 : Math.min(inUse, Math.round((models / 100) * total / 1e8))
+  const parts = !use ? `memory use not reported${online ? ' yet' : ''}`
+    : !total ? 'total not reported'
+    : models === undefined ? `${size(inUse * 1e8)}, models and other apps together`
+    : `${size(inModels * 1e8)} models · ${size((inUse - inModels) * 1e8)} other apps`
+
+  const minutes = Math.floor((use?.seconds ?? 0) / 60)
+  const window = minutes >= 5 ? '5 min' : minutes ? `${minutes} min so far` : 'under 1 min so far'
+  const about = [
+    use ? `${shown} ${total ? `of ${size(total)} ` : ''}in use, ${parts}, average of ${window}` : parts,
+    limit ? `memory limit: ${accepts}` : accepts,
+    online ? '' : 'as last reported',
+  ].filter(Boolean).join('. ')
+
   return (
-    <Share amount={limit ? gb(limit) : limit === 0 ? 'No limit' : 'Not reported'} what="largest model accepted"
-      bar={limit && total ? { value: limit, max: total, label: 'Largest model accepted, as a share of device memory' } : undefined}
-      device={total ? `${gb(total)} total on device` : 'total not reported'} note={memoryNote(w)} />
+    <Share className="memory" about={about}
+      head={
+        <>
+          <span>
+            {use
+              ? <><b>{shown}</b> <span className="muted">{total ? `of ${size(total)} in use` : 'in use'}</span></>
+              : <span className="muted">{total ? `${size(total)} memory` : 'total not reported'}</span>}
+          </span>
+          <span className="muted">{!!limit && <><i className="mark inline" aria-hidden="true" /> </>}{accepts}</span>
+        </>
+      }
+      bar={total ? (
+        <>
+          {/* Not split, it is neither of the legend's colours; not reported, it must not read as free. */}
+          <div className={use ? 'sbar' : 'sbar unknown'}>
+            <Part kind={models === undefined ? 'unsplit' : 'models'} of={models ?? used} />
+            {models !== undefined && <Part kind="other" of={used - models} />}
+          </div>
+          {!!limit && <i className="mark" style={{ left: percent((limit / total) * 100) }} />}
+        </>
+      ) : undefined}>
+      {parts}
+    </Share>
   )
 }
 
 // How much of what is left of the disk limit the device has no room for. Amounts
-// that read the same are the same: "27.0 of 27.0 GB fits" would only confuse.
-function shortfall(left: number, free: number | undefined) {
-  return free === undefined || free >= left || gb(free) === gb(left) ? 0 : left - free
+// that read the same are the same: "27 of 27 GB fits" would only confuse.
+function shortfall(left: number, free: number) {
+  return free >= left || size(free) === size(left) ? 0 : left - free
 }
 
-function shortfallNote(left: number, free: number, online: boolean) {
-  const room = !free ? 'None' : free < 0.05e9 ? 'Less than 0.1 GB' : `Only ${gb(free)}`
-  return `${room} of the remaining ${gb(left)} ${online ? 'fits on this device now' : 'fit when last reported'}`
-}
-
-// A partial download has already lowered the free space, but how much of it is
-// on disk is not reported. So the shortfall cannot be told until it is done.
-function downloadingNote(online: boolean) {
-  return `Cannot tell how much more fits${online ? ' while a model is downloading' : ': a model was downloading when last reported'}`
+// What the headline cannot hold: why the room is smaller than the limit leaves,
+// or why it cannot be told.
+function diskAbout(w: Worker, left: number | undefined, free: number | undefined) {
+  const online = w.state === 'online'
+  // A partial download has already lowered the free space, but how much of it is
+  // on disk is not reported.
+  if (w.downloading) {
+    return `Cannot tell how much more fits${online ? ' while a model is downloading' : ': a model was downloading when last reported'}`
+  }
+  if (free === undefined) return 'Free space not reported'
+  const onDevice = `${size(free)} free on device`
+  if (left === undefined || !shortfall(left, free)) return online ? onDevice : `${onDevice} when last reported`
+  const room = !free ? 'None' : free < 0.05e9 ? 'Less than 0.1 GB' : `Only ${size(free)}`
+  return `${room} of the remaining ${size(left)} ${online ? 'fits on this device now' : 'fit when last reported'}`
 }
 
 export function Disk({ w }: { w: Worker }) {
   const limit = w.limits?.max_disk_bytes
   const used = w.installed?.reduce((sum, m) => sum + m.size, 0)
+  if (used === undefined) return <span className="muted">not reported</span>
   const free = w.free_disk_unknown ? undefined : w.free_disk_bytes
-  const left = limit && used !== undefined ? Math.max(0, limit - used) : 0
-  const short = shortfall(left, free)
-  const missing = w.downloading ? 0 : short
-  const online = w.state === 'online'
-  const amount = used === undefined ? 'Not reported' : limit ? `${gb(used)} of ${gb(limit)}` : limit === 0 ? `${gb(used)}, no limit` : gb(used)
+  const left = limit ? Math.max(0, limit - used) : undefined
+  // With neither a limit nor the free space there is nothing to go by.
+  const room = left === undefined ? free : free === undefined ? left : Math.min(left, free)
+  const downloading = w.downloading
+  const short = left === undefined || free === undefined || downloading ? 0 : shortfall(left, free)
+
+  const headline = downloading || room === undefined
+    ? <span className="muted">{downloading ? 'downloading, room not known' : 'room not known'}</span>
+    : <><b>{free === undefined ? 'Up to ' : ''}{size(room)}</b> <span className="muted">free for models</span></>
+  const amount = limit ? `${size(used).replace(' GB', '')} of ${size(limit)} used` : `${size(used)} used, no limit`
+  const about = `${amount}. ${diskAbout(w, left, free)}`
+
   return (
-    <Share amount={amount} what="models downloaded"
-      bar={limit && used !== undefined ? { value: used, max: limit, full: used > limit * 0.9, unavailable: missing, label: 'Models downloaded, as a share of the disk limit' } : undefined}
-      device={free === undefined ? 'free space not reported' : `${gb(free)} free on device`}
-      note={!short || free === undefined ? undefined : w.downloading ? downloadingNote(online) : shortfallNote(left, free, online)} />
+    <Share about={about} head={<span>{headline}</span>}
+      bar={limit ? (
+        <div className="sbar">
+          <Part kind={used > limit * 0.9 ? 'full' : 'models'} of={(used / limit) * 100} />
+          <Part kind="free" of={((limit - used - short) / limit) * 100} />
+          <Part kind="no-room" of={(short / limit) * 100} />
+        </div>
+      ) : undefined}>
+      {amount}
+    </Share>
   )
 }

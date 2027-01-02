@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -48,16 +50,18 @@ func TestWorkerSaysWhenItCannotReadItsDisk(t *testing.T) {
 
 // memoryRig is a worker with a clock of its own; sent is its last report, as raw JSON.
 type memoryRig struct {
-	t     *testing.T
-	clock time.Time
-	host  host
-	w     usecase.WorkerUsecase
-	sent  []byte
+	t      *testing.T
+	clock  time.Time
+	host   host
+	ollama *fakeOllama
+	w      usecase.WorkerUsecase
+	sent   []byte
 }
 
 func newMemoryRig(t *testing.T) *memoryRig {
 	m := &memoryRig{t: t, clock: time.Date(2026, 12, 31, 6, 0, 0, 0, time.UTC)}
-	ollama := httptest.NewServer(&fakeOllama{installed: []string{"qwen"}})
+	m.ollama = &fakeOllama{installed: []string{"qwen"}}
+	ollama := httptest.NewServer(m.ollama)
 	t.Cleanup(ollama.Close)
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		m.sent, _ = io.ReadAll(r.Body)
@@ -141,20 +145,166 @@ type oldReport struct {
 	FreeDiskBytes uint64                  `json:"free_disk_bytes"`
 	OllamaVersion string                  `json:"ollama_version"`
 	Installed     []entity.InstalledModel `json:"installed"`
+	MemoryUse     *struct {
+		AveragePercent float64 `json:"average_percent"`
+		Seconds        int     `json:"seconds"`
+	} `json:"memory_use"`
 }
 
 func TestAnOlderHubReadsANewerWorker(t *testing.T) {
 	m := newMemoryRig(t)
+	m.ollama.ps = loaded(25, 0)
 	m.after(0, 50)
-	if !strings.Contains(string(m.sent), `"memory_use"`) {
+	if !strings.Contains(string(m.sent), `"models_percent":25`) {
 		t.Fatalf("sent %s", m.sent)
 	}
 	var old oldReport
 	if err := json.Unmarshal(m.sent, &old); err != nil {
 		t.Fatal(err)
 	}
-	if old.Name != "alpha" || old.RAMBytes != 48e9 || old.FreeDiskBytes != 100e9 || old.OllamaVersion == "" || len(old.Installed) != 1 {
+	if old.Name != "alpha" || old.RAMBytes != 48e9 || old.FreeDiskBytes != 100e9 || old.OllamaVersion == "" || len(old.Installed) != 1 ||
+		old.MemoryUse == nil || old.MemoryUse.AveragePercent != 50 {
 		t.Errorf("got %+v", old)
+	}
+}
+
+// loaded is one entry of /api/ps, with shares of the rig's 48 GB.
+func loaded(percent, vramPercent uint64) string {
+	return fmt.Sprintf(`{"name":"qwen:latest","size":%d,"size_vram":%d}`, uint64(48e9)/100*percent, uint64(48e9)/100*vramPercent)
+}
+
+func (m *memoryRig) wantModels(got *entity.MemoryUse, percent float64) {
+	m.t.Helper()
+	if got == nil || got.ModelsPercent == nil || *got.ModelsPercent != percent {
+		b, _ := json.Marshal(got)
+		m.t.Fatalf("got %s, want models at %v%%", b, percent)
+	}
+}
+
+// On a Mac the GPU's memory is the device's, so all of a loaded model counts.
+func TestMemoryOfLoadedModelsIsAveragedWithMemoryUse(t *testing.T) {
+	m := newMemoryRig(t)
+	m.host.unified = true
+	m.wantModels(m.after(0, 20), 0) // nothing loaded is a known 0
+	m.ollama.ps = loaded(25, 25)
+	m.wantModels(m.after(10*time.Second, 50), 12.5)
+	m.ollama.ps = loaded(25, 25) + "," + loaded(5, 5)
+	got := m.after(10*time.Second, 50)
+	m.want(got, 40, 20)
+	m.wantModels(got, 18.3)
+	// The models' part covers the same window as the total.
+	m.ollama.ps = ""
+	for range 40 {
+		got = m.after(10*time.Second, 30)
+	}
+	m.want(got, 30, 300)
+	m.wantModels(got, 0)
+}
+
+// A graphics card has memory of its own: what is in it is not the device's.
+func TestMemoryOfAGraphicsCardDoesNotCount(t *testing.T) {
+	for name, c := range map[string]struct {
+		ps   string
+		want float64
+	}{
+		"all on the card": {loaded(25, 25), 0},
+		"partly":          {loaded(25, 20), 5},
+		"CPU only":        {loaded(25, 0), 25},
+		"nonsense":        {loaded(25, 30) + "," + loaded(10, 0), 10},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMemoryRig(t)
+			m.ollama.ps = c.ps
+			m.wantModels(m.after(0, 50), c.want)
+		})
+	}
+}
+
+// The total leaves out file-backed pages, which a loaded model may be made of.
+func TestModelsNeverTakeMoreThanTheMemoryInUse(t *testing.T) {
+	m := newMemoryRig(t)
+	m.host.unified = true
+	m.ollama.ps = loaded(60, 60)
+	m.wantModels(m.after(0, 20), 20)
+	// Each reading is limited, not only the average: a later one cannot use up
+	// the room a former one did not have.
+	m.ollama.ps = loaded(60, 60)
+	got := m.after(10*time.Second, 80)
+	m.want(got, 50, 10)
+	m.wantModels(got, 40)
+}
+
+func TestMemoryOfModelsIsLeftOutWhenOllamaGivesNoSize(t *testing.T) {
+	m := newMemoryRig(t)
+	m.ollama.ps = `{"name":"qwen:latest"}`
+	got := m.after(0, 50)
+	m.want(got, 50, 0)
+	if got.ModelsPercent != nil || strings.Contains(string(m.sent), "models_percent") {
+		t.Fatalf("sent %s", m.sent)
+	}
+}
+
+// The models' part and the total are of the same readings, or it is left out: a
+// reading without it would shift one average and not the other.
+func TestMemoryOfModelsCoversTheSameReadingsAsMemoryUse(t *testing.T) {
+	m := newMemoryRig(t)
+	m.ollama.ps = loaded(5, 0)
+	m.wantModels(m.after(0, 10), 5)
+	m.ollama.psFails = true
+	m.clock, m.host.memoryUsed = m.clock.Add(10*time.Second), 48e9/100*90
+	if err := m.w.Sync(context.Background()); err == nil {
+		t.Fatal("a check-in without /api/ps succeeded")
+	}
+	m.ollama.psFails, m.ollama.ps = false, loaded(90, 0)
+	got := m.after(10*time.Second, 90)
+	m.want(got, 63.3, 20)
+	if got.ModelsPercent != nil {
+		t.Fatalf("models at %v%% of readings that do not all have it", *got.ModelsPercent)
+	}
+	// Once that reading has left the window, the part is back.
+	for range 40 {
+		got = m.after(10*time.Second, 90)
+	}
+	m.wantModels(got, 90)
+}
+
+// The sizes are for display only: one that cannot be true must not stop the worker.
+func TestNegativeModelSizesDoNotFailACheckIn(t *testing.T) {
+	for _, ps := range []string{`{"name":"qwen:latest","size":-1,"size_vram":0}`, `{"name":"qwen:latest","size":1000,"size_vram":-1}`} {
+		m := newMemoryRig(t)
+		m.ollama.ps = ps
+		got := m.after(0, 50)
+		m.want(got, 50, 0)
+		if got.ModelsPercent != nil || !strings.Contains(string(m.sent), `"loaded":["qwen:latest"]`) {
+			t.Errorf("%s: sent %s", ps, m.sent)
+		}
+	}
+}
+
+func TestOverviewNeverShowsMoreInModelsThanInUse(t *testing.T) {
+	r := newAdminRig(t)
+	for sent, want := range map[string]string{
+		`{"average_percent":62.4,"seconds":300,"models_percent":37.5}`: `{"average_percent":62.4,"seconds":300,"models_percent":37.5}`,
+		`{"average_percent":62.4,"seconds":300,"models_percent":0}`:    `{"average_percent":62.4,"seconds":300,"models_percent":0}`,
+		`{"average_percent":62.4,"seconds":300,"models_percent":90}`:   `{"average_percent":62.4,"seconds":300,"models_percent":62.4}`,
+		`{"average_percent":62.4,"seconds":300,"models_percent":-1}`:   `{"average_percent":62.4,"seconds":300}`,
+		// An older worker.
+		`{"average_percent":62.4,"seconds":300}`: `{"average_percent":62.4,"seconds":300}`,
+	} {
+		r.checkin(device + `,"memory_use":` + sent + `}`)
+		body := r.want(200, "", "GET", "/overview", r.admin, "", "")
+		var o struct {
+			Workers []struct {
+				MemoryUse json.RawMessage `json:"memory_use"`
+			}
+		}
+		if err := json.Unmarshal([]byte(body), &o); err != nil {
+			t.Fatal(err)
+		}
+		var got bytes.Buffer
+		if err := json.Compact(&got, o.Workers[0].MemoryUse); err != nil || got.String() != want {
+			t.Errorf("%s: got %s, %v", sent, got.String(), err)
+		}
 	}
 }
 

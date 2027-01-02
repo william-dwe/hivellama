@@ -136,8 +136,9 @@ func (u *WorkerUsecaseImpl) admit(model string) (func(), error) {
 }
 
 type memoryReading struct {
-	at   time.Time
-	used uint64
+	at     time.Time
+	used   uint64
+	models *uint64 // the part of used that loaded models take; nil: not known
 }
 
 // readMemory takes one reading and forgets the ones outside the window. Check-ins
@@ -151,22 +152,53 @@ func (u *WorkerUsecaseImpl) readMemory(ctx context.Context) {
 		return age < 0 || age > entity.MemoryWindow+entity.CheckinInterval*3/2
 	})
 	if used, ok := u.Host.MemoryUsedBytes(ctx); ok {
-		u.memory = append(u.memory, memoryReading{now, used})
+		u.memory = append(u.memory, memoryReading{now, used, u.modelsMemory(ctx, used)})
 	}
 }
 
-// memoryUse averages the readings, or returns nil without any.
+// modelsMemory is the part of used that loaded models take, or nil if Ollama
+// does not tell. It is never more than used: on a Mac that leaves out
+// file-backed pages, which a loaded model may be made of.
+func (u *WorkerUsecaseImpl) modelsMemory(ctx context.Context, used uint64) *uint64 {
+	loaded, err := u.Ollama.Loaded(ctx)
+	if err != nil {
+		return nil
+	}
+	unified, n := u.Host.UnifiedMemory(), uint64(0)
+	for _, m := range loaded {
+		size, known := m.InRAM(unified)
+		if !known {
+			return nil
+		}
+		n += size
+	}
+	n = min(n, used)
+	return &n
+}
+
+// memoryUse averages the readings, or returns nil without any. The models' part
+// is left out unless every reading has it, so that both cover the same ones.
 func (u *WorkerUsecaseImpl) memoryUse(total uint64) *entity.MemoryUse {
 	if len(u.memory) == 0 || total == 0 {
 		return nil
 	}
-	sum := 0.0
+	sum, models, split := 0.0, 0.0, 0
 	for _, m := range u.memory {
 		sum += float64(m.used)
+		if m.models != nil {
+			models, split = models+float64(*m.models), split+1
+		}
 	}
-	percent := sum / float64(len(u.memory)) / float64(total) * 100
+	percent := func(bytes float64, readings int) float64 {
+		return math.Round(bytes/float64(readings)/float64(total)*1000) / 10
+	}
 	covered := min(u.Now().Round(0).Sub(u.memory[0].at), entity.MemoryWindow)
-	return &entity.MemoryUse{AveragePercent: math.Round(percent*10) / 10, Seconds: int(covered.Seconds())}
+	use := &entity.MemoryUse{AveragePercent: percent(sum, len(u.memory)), Seconds: int(covered.Seconds())}
+	if split == len(u.memory) {
+		p := percent(models, split)
+		use.ModelsPercent = &p
+	}
+	return use
 }
 
 func (u *WorkerUsecaseImpl) report(ctx context.Context) (entity.Report, error) {
@@ -179,8 +211,13 @@ func (u *WorkerUsecaseImpl) report(ctx context.Context) (entity.Report, error) {
 	if r.Installed, err = u.Ollama.Installed(ctx); err != nil {
 		return r, err
 	}
-	if r.Loaded, err = u.Ollama.Loaded(ctx); err != nil {
+	loaded, err := u.Ollama.Loaded(ctx)
+	if err != nil {
 		return r, err
+	}
+	r.Loaded = make([]string, 0, len(loaded))
+	for _, m := range loaded {
+		r.Loaded = append(r.Loaded, m.Name)
 	}
 	u.locate(ctx, r.Installed)
 	free, known := u.Host.FreeDiskBytes()

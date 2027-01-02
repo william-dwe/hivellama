@@ -4,8 +4,7 @@ import { Icon } from '../../shared/ui/icons'
 import { Badge } from '../../shared/ui/Badge'
 import { ago, fullSeen, gb } from '../../shared/lib/format'
 import { HiveMap } from './HiveMap'
-import { Disk, Memory } from './Share'
-import { StartOnDevice } from './StartOnDevice'
+import { Disk, Legend, Memory } from './Share'
 import { hasReported, UpdateWorkers } from './UpdateWorkers'
 
 type Props = {
@@ -22,7 +21,6 @@ export function Workers({ hub, workers, live, onAdd, onRotate, onRevoke }: Props
     <>
       <HiveMap workers={workers} live={live} />
       <List hub={hub} workers={workers} live={live} onAdd={onAdd} onRotate={onRotate} onRevoke={onRevoke} />
-      <StartOnDevice />
     </>
   )
 }
@@ -40,6 +38,7 @@ function List({ hub, workers, live, onAdd, onRotate, onRevoke }: Props) {
     <section className="card">
       <div className="card-head">
         <h2 className="with-icon"><Icon name="bee" />List of Workers</h2>
+        <Legend />
         <button type="button" className="btn primary" onClick={onAdd}><Icon name="plus" />Add worker</button>
       </div>
       <div className="table-wrap">

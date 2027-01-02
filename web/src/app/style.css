@@ -172,8 +172,6 @@ progress { display: block; width: 8rem; height: 6px; margin: .3rem 0; appearance
 progress::-webkit-progress-bar { background: var(--surface-2); }
 progress::-webkit-progress-value { background: var(--brand); border-radius: 99px; }
 progress::-moz-progress-bar { background: var(--brand); }
-progress.full::-webkit-progress-value { background: var(--amber); }
-progress.full::-moz-progress-bar { background: var(--amber); }
 
 a { color: var(--accent); }
 .nav-group { display: flex; flex-direction: column; gap: 2px; }
@@ -291,18 +289,36 @@ select:disabled { opacity: .55; }
 
 /* Memory and disk of a worker: the same lines in the same order. */
 /* Long names wrap, so that the whole table fits beside the sidebar. */
+.workers :is(th, td) { padding-inline: .5rem; }
 .workers td { white-space: normal; overflow-wrap: anywhere; }
 .workers td:first-child { min-width: 9.2rem; max-width: 9.2rem; }
 .workers td:nth-child(2) { min-width: 7.5rem; max-width: 8rem; }
 .workers td:nth-child(5) { min-width: 7rem; max-width: 9rem; }
-.share { width: 9rem; white-space: nowrap; }
-.share progress { width: 100%; }
-.share .no-bar { height: 6px; margin: .3rem 0; }
-.share .bar { position: relative; }
-/* The part of the disk limit the device has no room for. */
-.share .unavailable { position: absolute; inset: 0 0 0 auto; min-width: 3px; border-radius: 0 99px 99px 0;
-  background: repeating-linear-gradient(135deg, var(--muted) 0 1.5px, var(--surface) 1.5px 4px); }
-.share .note-line { margin-top: .2rem; font-size: 12px; white-space: normal; }
+/* Relative: else the screen reader text escapes the table's scroll area and widens the page. */
+.share { position: relative; width: 9.85rem; white-space: nowrap; }
+.share.memory { width: 12rem; }
+.share b { font-size: 15px; }
+.share-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 .5rem; }
+.share .muted, .share .note-line { white-space: normal; }
+.bar-box { position: relative; margin: .3rem 0; }
+.sbar { display: flex; height: 10px; overflow: hidden; border-radius: 99px; background: var(--surface-2); }
+.sbar i { display: block; height: 100%; }
+/* The parts of a bar, and their keys in the legend. */
+.models-part { background: var(--brand); }
+.other-part { background: var(--muted); }
+.unsplit-part { background: var(--blue); }
+.sbar.unknown { background: none; border: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent); }
+/* In a bar the track behind it already shows free space: a second layer would darken it. */
+.legend .free-part { background: var(--surface-2); }
+.full-part { background: var(--red); }
+.no-room-part { min-width: 3px; background: repeating-linear-gradient(135deg, var(--muted) 0 1.5px, var(--surface) 1.5px 4px); }
+/* The largest model accepted. */
+.mark { position: absolute; top: -4px; width: 3px; height: 18px; margin-left: -1.5px; border-radius: 2px; background: var(--text);
+  box-shadow: 0 0 0 2px var(--surface); }
+.mark.inline { position: static; display: inline-block; width: 3px; height: 11px; margin: 0; vertical-align: -1px; box-shadow: none; }
+.legend { display: flex; flex-wrap: wrap; gap: .25rem .9rem; font-size: 12px; }
+.legend > span { display: inline-flex; align-items: center; gap: .35rem; }
+.legend i:not(.mark) { width: 14px; height: 9px; border-radius: 3px; outline: 1px solid var(--border); }
 
 .workers .differs { color: var(--amber); font-size: 12px; font-weight: 600; }
 .update { margin-top: 1rem; }

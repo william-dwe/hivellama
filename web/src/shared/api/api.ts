@@ -14,7 +14,8 @@ export type Worker = {
   free_disk_unknown?: boolean
   downloading: boolean // free disk already lacks a partial model that is not in installed
   // Missing from an older worker. seconds is what the average covers, at most 300.
-  memory_use?: { average_percent: number; seconds: number }
+  // models_percent is the part of it that loaded models take; older workers do not say.
+  memory_use?: { average_percent: number; seconds: number; models_percent?: number }
   limits: { max_memory_bytes: number; max_disk_bytes: number; max_parallel: number }
   installed: { name: string; size: number }[]
   loaded: string[]
